@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/utils/formatters.dart';
 import '../../../data/models/geofence.dart';
 import '../../../data/models/report_models.dart';
 import '../../../data/models/vehicle.dart';
@@ -318,7 +317,12 @@ class ReportFilterBar extends ConsumerWidget {
           if (onTypeChanged != null) ...<Widget>[
             () {
               final bool isFuel = type.isFuelReport;
-              final bool hasFuelVehicles = allVehicles.any((Vehicle v) => v.hasFuel);
+              final Vehicle? currentSelectedVehicle = (vehicleId != null && vehicleId!.isNotEmpty)
+                  ? allVehicles.where((v) => v.id == vehicleId).firstOrNull
+                  : null;
+              final bool hasFuelVehicles = currentSelectedVehicle != null
+                  ? currentSelectedVehicle.hasHardwareFuelSensor
+                  : allVehicles.any((Vehicle v) => v.hasHardwareFuelSensor);
 
               // Standard reports list
               const List<ReportType> standardTypes = <ReportType>[
@@ -344,7 +348,6 @@ class ReportFilterBar extends ConsumerWidget {
                 ReportType.fuelConsolidated,
               ];
 
-              final List<ReportType> activeTypeList = isFuel ? fuelTypes : standardTypes;
 
               final ReportTabMeta currentMeta = kReportTabs.where((t) => t.type == type).firstOrNull ??
                   ReportTabMeta(

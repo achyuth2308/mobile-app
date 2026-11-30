@@ -79,13 +79,17 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
     _toGeofenceId = widget.initialToGeofenceId;
 
     final DateTime now = DateTime.now();
+    final bool isConsolidatedOrDaily = _currentType == ReportType.dailyTrip ||
+        _currentType == ReportType.consolidated ||
+        _currentType == ReportType.fuelConsolidated;
+    final DateTime yesterday = now.subtract(const Duration(days: 1));
     _startDate = widget.initialStartDate ??
-        (_currentType == ReportType.dailyTrip
-            ? DateTime(now.year, now.month, now.day - 1, 0, 0, 0)
+        (isConsolidatedOrDaily
+            ? DateTime(yesterday.year, yesterday.month, yesterday.day, 0, 0, 0)
             : DateTime(now.year, now.month, now.day, 0, 0, 0));
     _endDate = widget.initialEndDate ??
-        (_currentType == ReportType.dailyTrip
-            ? DateTime(now.year, now.month, now.day - 1, 23, 59, 59)
+        (isConsolidatedOrDaily
+            ? DateTime(yesterday.year, yesterday.month, yesterday.day, 23, 59, 59)
             : DateTime(now.year, now.month, now.day, 23, 59, 59));
 
     _loadGeofences();
@@ -884,12 +888,21 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
         ? (ref.read(fleetProvider).vehicles.where((v) => v.id == _vehicleId).firstOrNull?.displayName ?? _currentType.label)
         : _currentType.label;
 
+    final bool isConsolidated = _currentType == ReportType.consolidated ||
+        _currentType == ReportType.fuelConsolidated;
+    final DateTime now = DateTime.now();
+    final DateTime yesterday = now.subtract(const Duration(days: 1));
+    final DateTime maxDate = isConsolidated
+        ? DateTime(yesterday.year, yesterday.month, yesterday.day)
+        : DateTime(now.year, now.month, now.day);
+
     showReportDatePickerDialog(
       context: context,
       title: title,
       primaryColor: currentMeta.color,
       initialStart: _startDate,
       initialEnd: _endDate,
+      maxDate: maxDate,
       onApply: (DateTime start, DateTime end) {
         setState(() {
           _startDate = start;
@@ -914,10 +927,13 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
             .firstOrNull
         : null;
 
+    final fleetVehicles = ref.read(fleetProvider).vehicles;
+    final bool hasAnyHardwareFuel = fleetVehicles.any((v) => v.hasHardwareFuelSensor);
+
     if (type.isFuelReport &&
         type != ReportType.nonSensorFuel &&
-        selectedVehicle != null &&
-        !selectedVehicle.hasFuel) {
+        ((selectedVehicle != null && !selectedVehicle.hasHardwareFuelSensor) ||
+         (selectedVehicle == null && !hasAnyHardwareFuel))) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
@@ -947,7 +963,9 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                '${selectedVehicle.displayName} (${selectedVehicle.registrationNumber}) does not have calibrated fuel telematics configured.',
+                selectedVehicle != null
+                    ? '${selectedVehicle.displayName} (${selectedVehicle.registrationNumber}) does not have calibrated fuel telematics configured.'
+                    : 'No vehicles in this fleet have physical fuel sensors configured.',
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   fontSize: 13,

@@ -20,7 +20,8 @@ class TelemetryGrid extends StatelessWidget {
     final ColorScheme scheme = theme.colorScheme;
     final bool isDark = theme.brightness == Brightness.dark;
 
-    final bool hasFuel = vehicle.fuelLevel != null &&
+    final bool hasFuel = vehicle.hasHardwareFuelSensor &&
+        vehicle.fuelLevel != null &&
         vehicle.fuelLevel! > 0 &&
         vehicle.fuelLevel! <= 1500;
 

@@ -296,10 +296,9 @@ class Vehicle extends Equatable {
       longitude != null &&
       !(latitude == 0 && longitude == 0);
 
-  /// True only if this individual vehicle has fuel monitoring hardware/calibration configured.
-  /// For non-fuel vehicles, strictly returns false so NO fuel metrics or fuel reports are displayed.
+  /// True only if this individual vehicle has physical fuel monitoring hardware/calibration configured.
+  /// For customers without physical fuel sensors, strictly returns false so NO sensor fuel metrics or reports are displayed.
   bool get hasFuel {
-    if (isNonSensorFuel) return false;
     return hasHardwareFuelSensor;
   }
 
@@ -484,9 +483,9 @@ class Vehicle extends Equatable {
   }
 
   /// True if this vehicle is configured for non-sensor / manual fuel monitoring
-  /// (no hardware fuel sensor equipped, and non-sensor fuel parameters or setup configured).
+  /// (customers without physical hardware fuel sensors get non-sensor fuel only).
   bool get isNonSensorFuel {
-    return _matchesManualFuelOrNonSensor;
+    return !hasHardwareFuelSensor;
   }
 
   /// Effective estimated or expected fuel mileage in km/L.

@@ -231,7 +231,7 @@ class _ReportTopTabsState extends State<ReportTopTabs> {
   List<ReportTabMeta> _filteredTabs() {
     return kReportTabs.where((ReportTabMeta tab) {
       if (tab.type.isFuelReport) {
-        if (widget.activeVehicle != null && !widget.activeVehicle!.hasFuel) {
+        if (widget.activeVehicle != null && !widget.activeVehicle!.hasHardwareFuelSensor) {
           return false;
         }
       }

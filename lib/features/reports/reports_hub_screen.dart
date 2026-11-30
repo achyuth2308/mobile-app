@@ -426,24 +426,39 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final fleetState = ref.watch(fleetProvider);
+    final initialVehicle = widget.initialVehicleId != null
+        ? fleetState.vehicles
+            .where((v) => v.id == widget.initialVehicleId)
+            .firstOrNull
+        : null;
+    final bool showSensorFuelSection = initialVehicle != null
+        ? initialVehicle.hasHardwareFuelSensor
+        : fleetState.vehicles.any((v) => v.hasHardwareFuelSensor);
+
     // If an individual report table is selected, show ReportDetailScreen
     if (_selectedType != null) {
-      return ReportDetailScreen(
-        key: ValueKey<String>(
-            '${widget.initialVehicleId}_${_selectedType!.name}_${_selectedStartDate?.millisecondsSinceEpoch}'),
-        type: _selectedType!,
-        initialStartDate: _selectedStartDate,
-        initialEndDate: _selectedEndDate,
-        initialVehicleId: widget.initialVehicleId,
-        initialFromGeofenceId: widget.initialFromGeofenceId,
-        initialToGeofenceId: widget.initialToGeofenceId,
-        initialMode: widget.initialMode,
-        onBackToHub: () {
-          setState(() {
-            _selectedType = null;
-          });
-        },
-      );
+      if (_selectedType!.isFuelReport && !showSensorFuelSection) {
+        // Automatically block sensor fuel reports for non-sensor customers/vehicles
+        _selectedType = null;
+      } else {
+        return ReportDetailScreen(
+          key: ValueKey<String>(
+              '${widget.initialVehicleId}_${_selectedType!.name}_${_selectedStartDate?.millisecondsSinceEpoch}'),
+          type: _selectedType!,
+          initialStartDate: _selectedStartDate,
+          initialEndDate: _selectedEndDate,
+          initialVehicleId: widget.initialVehicleId,
+          initialFromGeofenceId: widget.initialFromGeofenceId,
+          initialToGeofenceId: widget.initialToGeofenceId,
+          initialMode: widget.initialMode,
+          onBackToHub: () {
+            setState(() {
+              _selectedType = null;
+            });
+          },
+        );
+      }
     }
 
     final ThemeData theme = Theme.of(context);
@@ -483,7 +498,8 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
         padding: const EdgeInsets.only(top: 4, bottom: 48),
         children: [
           _buildReportSection('Activity', _generalReports, isDark),
-          _buildReportSection('Fuel & Sensors', _fuelReports, isDark),
+          if (showSensorFuelSection)
+            _buildReportSection('Fuel & Sensors', _fuelReports, isDark),
           _buildReportSection('Trips', _tripsReports, isDark),
           _buildReportSection('Non-Sensor Fuel', _manualFuelReports, isDark),
         ],
@@ -564,17 +580,39 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
             _showManualFuelInfoDialog(context);
           } else if (item.type != null) {
             final DateTime now = DateTime.now();
-            final DateTime defaultStart =
-                DateTime(now.year, now.month, now.day, 0, 0, 0);
-            final DateTime defaultEnd =
-                DateTime(now.year, now.month, now.day, 23, 59, 59);
+            final bool isConsolidated = item.type == ReportType.consolidated ||
+                item.type == ReportType.fuelConsolidated;
+
+            final DateTime yesterday = now.subtract(const Duration(days: 1));
+            final DateTime defaultStart = isConsolidated
+                ? DateTime(yesterday.year, yesterday.month, yesterday.day, 0, 0, 0)
+                : DateTime(now.year, now.month, now.day, 0, 0, 0);
+            final DateTime defaultEnd = isConsolidated
+                ? DateTime(yesterday.year, yesterday.month, yesterday.day, 23, 59, 59)
+                : DateTime(now.year, now.month, now.day, 23, 59, 59);
+
+            final DateTime maxDate = isConsolidated
+                ? DateTime(yesterday.year, yesterday.month, yesterday.day)
+                : DateTime(now.year, now.month, now.day);
+
+            final DateTime initialStart = (isConsolidated &&
+                    (_selectedStartDate == null ||
+                        _selectedStartDate!.isAfter(maxDate)))
+                ? defaultStart
+                : (_selectedStartDate ?? defaultStart);
+            final DateTime initialEnd = (isConsolidated &&
+                    (_selectedEndDate == null ||
+                        _selectedEndDate!.isAfter(maxDate)))
+                ? defaultEnd
+                : (_selectedEndDate ?? defaultEnd);
 
             showReportDatePickerDialog(
               context: context,
               title: item.title,
               primaryColor: item.color,
-              initialStart: _selectedStartDate ?? defaultStart,
-              initialEnd: _selectedEndDate ?? defaultEnd,
+              initialStart: initialStart,
+              initialEnd: initialEnd,
+              maxDate: maxDate,
               onApply: (DateTime start, DateTime end) {
                 setState(() {
                   _selectedType = item.type;

@@ -917,7 +917,7 @@ class _VehicleMenuScreenState extends ConsumerState<VehicleMenuScreen> {
           // ── Vehicle Operations ─────────────────────────────────────────
           const _SectionHeader(label: 'VEHICLE OPERATIONS'),
 
-          if (!vehicle.isNonSensorFuel)
+          if (vehicle.hasHardwareFuelSensor)
             _MenuItemCard(
               title: 'Fuel Analytics',
               subtitle: 'Calibrated fuel level, consumption & speed',
@@ -934,7 +934,7 @@ class _VehicleMenuScreenState extends ConsumerState<VehicleMenuScreen> {
               subtitle: 'Log refill & view mileage',
               icon: Icons.local_gas_station_rounded,
               accentColor: const Color(0xFFEA580C),
-              badgeText: 'ESTIMATED',
+              badgeText: 'NON-SENSOR',
               badgeColor: const Color(0xFFEA580C),
               onTap: () =>
                   context.push('/vehicle/${widget.vehicleId}/manual-fuel-entry'),

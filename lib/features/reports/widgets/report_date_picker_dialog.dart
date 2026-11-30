@@ -14,6 +14,7 @@ Future<void> showReportDatePickerDialog({
   required DateTime initialStart,
   required DateTime initialEnd,
   required void Function(DateTime start, DateTime end) onApply,
+  DateTime? maxDate,
 }) {
   return showDialog<void>(
     context: context,
@@ -24,6 +25,7 @@ Future<void> showReportDatePickerDialog({
       initialStart: initialStart,
       initialEnd: initialEnd,
       onApply: onApply,
+      maxDate: maxDate,
     ),
   );
 }
@@ -35,6 +37,7 @@ class ReportDatePickerDialog extends StatefulWidget {
     required this.initialStart,
     required this.initialEnd,
     required this.onApply,
+    this.maxDate,
     super.key,
   });
 
@@ -43,6 +46,7 @@ class ReportDatePickerDialog extends StatefulWidget {
   final DateTime initialStart;
   final DateTime initialEnd;
   final void Function(DateTime start, DateTime end) onApply;
+  final DateTime? maxDate;
 
   @override
   State<ReportDatePickerDialog> createState() => _ReportDatePickerDialogState();
@@ -57,16 +61,27 @@ class _ReportDatePickerDialogState extends State<ReportDatePickerDialog> {
   @override
   void initState() {
     super.initState();
+    final DateTime now = DateTime.now();
+    final DateTime effectiveMax = widget.maxDate ?? DateTime(now.year, now.month, now.day);
+
     _startDate = DateTime(
       widget.initialStart.year,
       widget.initialStart.month,
       widget.initialStart.day,
     );
+    if (_startDate.isAfter(effectiveMax)) {
+      _startDate = effectiveMax;
+    }
+
     _endDate = DateTime(
       widget.initialEnd.year,
       widget.initialEnd.month,
       widget.initialEnd.day,
     );
+    if (_endDate.isAfter(effectiveMax)) {
+      _endDate = effectiveMax;
+    }
+
     _startTime = TimeOfDay(
       hour: widget.initialStart.hour,
       minute: widget.initialStart.minute,
@@ -79,7 +94,7 @@ class _ReportDatePickerDialogState extends State<ReportDatePickerDialog> {
 
   Future<void> _pickDate({required bool isStart}) async {
     final DateTime now = DateTime.now();
-    final DateTime maxDate = DateTime(now.year, now.month, now.day);
+    final DateTime maxDate = widget.maxDate ?? DateTime(now.year, now.month, now.day);
     final DateTime minDate = DateTime(now.year - 1, now.month, now.day);
 
     final DateTime current = isStart ? _startDate : _endDate;

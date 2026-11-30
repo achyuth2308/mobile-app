@@ -36,8 +36,10 @@ class NavigationHUD extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 _SmallSpeedometerWidget(vehicle: vehicle),
-                const SizedBox(height: 12),
-                _FuelLevelWidget(vehicle: vehicle),
+                if (vehicle.hasHardwareFuelSensor) ...[
+                  const SizedBox(height: 12),
+                  _FuelLevelWidget(vehicle: vehicle),
+                ],
               ],
             ),
             const SizedBox(width: 20),
