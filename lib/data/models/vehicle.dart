@@ -437,27 +437,14 @@ class Vehicle extends Equatable {
       }
     }
 
-    if (raw['hasFuelSensor'] == false ||
-        raw['fuelSensor'] == false ||
-        raw['has_fuel_sensor'] == false ||
-        raw['fuel_sensor'] == false) {
-      return false;
-    }
-    if (raw['hasFuelSensor'] == true ||
-        raw['fuelSensor'] == true ||
-        raw['has_fuel_sensor'] == true ||
-        raw['has_fuel_sensor'] == 1 ||
-        raw['fuel_sensor'] == true ||
-        raw['fuel_sensor'] == 1) {
-      return true;
-    }
+    if (raw['hasFuelSensor'] == false || raw['fuelSensor'] == false) return false;
+    if (raw['hasFuelSensor'] == true || raw['fuelSensor'] == true) return true;
 
     final dynamic rawCal = raw['fuelCalibration'] ?? raw['calibrationPoints'];
     if (rawCal is List && rawCal.isNotEmpty) return true;
     if (rawCal is Map && rawCal.isNotEmpty) return true;
 
     // Default for pure VLTD / GPS tracker without physical sensor:
-    return false;
     return false;
   }
 
@@ -489,27 +476,15 @@ class Vehicle extends Equatable {
         raw['hasInitialEntry'] == true ||
         raw['initialSetup'] == true ||
         raw['initial_setup'] == true ||
-        raw['manualFuelSetup'] == true ||
-        raw['is_non_sensor_fuel'] == true ||
-        raw['is_manual_fuel'] == true) {
-      return true;
-    }
-
-    // Backend non-sensor telemetry attributes
-    if (raw['manual_tank_capacity'] != null ||
-        raw['manualTankCapacity'] != null ||
-        raw['manual_fuel_consumed'] != null ||
-        raw['manual_last_entry_date'] != null ||
-        raw['last_entry_date'] != null ||
-        raw['last_refill_date'] != null) {
+        raw['manualFuelSetup'] == true) {
       return true;
     }
 
     return false;
   }
 
-  /// True ONLY if this vehicle is confirmed to be a non-sensor / manual fuel vehicle.
-  /// Hardware sensor vehicles MUST NEVER be classified as non-sensor fuel.
+  /// True if this vehicle is configured for non-sensor / manual fuel monitoring
+  /// (no hardware fuel sensor equipped, and non-sensor fuel parameters or setup configured).
   bool get isNonSensorFuel {
     return _matchesManualFuelOrNonSensor;
   }
@@ -623,11 +598,12 @@ class Vehicle extends Equatable {
   }
 
   /// Whether the fuel metric in UI cards should display as 'Fuel' (tank level).
-  /// Strictly true for sensor vehicles and initialized non-sensor vehicles.
-  bool get shouldDisplayAsFuelLevel => !isNonSensorFuel || hasInitialFuelSetup;
+  /// Strictly true ONLY if the vehicle has a physical fuel sensor OR has configured non-sensor initial fuel setup.
+  /// For all other non-sensor vehicles, fuel telemetry represents consumption and should display as 'Fuel Used'.
+  bool get shouldDisplayAsFuelLevel => hasHardwareFuelSensor || hasInitialFuelSetup;
 
-  /// Label for the fuel metric: 'Fuel' for sensor vehicles, 'NS Fuel' for non-sensor vehicles.
-  String get fuelDisplayLabel => isNonSensorFuel ? 'NS Fuel' : 'Fuel';
+  /// Label for the fuel metric: 'Fuel' for sensor/initialized vehicles, 'Fuel Used' for non-sensor vehicles.
+  String get fuelDisplayLabel => shouldDisplayAsFuelLevel ? 'Fuel' : 'Fuel Used';
 
   /// Value for the fuel metric in liters.
   double? get effectiveFuelValue {
