@@ -255,6 +255,90 @@ class ReportRepository {
       );
     }
 
+    // Ensure all fleet vehicles are included in Consolidated Reports
+    if (vehicleId == null &&
+        (type == ReportType.consolidated || type == ReportType.fuelConsolidated) &&
+        vehicles.isNotEmpty) {
+      final List<ReportRow> completeRows = List<ReportRow>.from(finalSingleRes.rows);
+      for (final Vehicle v in vehicles) {
+        final bool exists = completeRows.any((ReportRow r) {
+          if (r.vehicleId == v.id ||
+              r.raw['vehicle_id'] == v.id ||
+              r.raw['id'] == v.id ||
+              r.raw['_id'] == v.id) {
+            return true;
+          }
+          if (v.deviceId.isNotEmpty &&
+              (r.vehicleId == v.deviceId ||
+                  r.raw['deviceId'] == v.deviceId ||
+                  r.raw['device_id'] == v.deviceId)) {
+            return true;
+          }
+          if (v.imei.isNotEmpty &&
+              (r.raw['imei'] == v.imei || r.raw['IMEI'] == v.imei)) {
+            return true;
+          }
+          final String p = (r.plate ?? '').toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+          final String vP = v.registrationNumber.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+          if (p.isNotEmpty && vP.isNotEmpty && (p == vP || vP.contains(p) || p.contains(vP))) {
+            return true;
+          }
+          final String n = (r.vehicleName ?? '').toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+          final String vN = v.displayName.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+          if (n.isNotEmpty && vN.isNotEmpty && (n == vN || vN.contains(n) || n.contains(vN))) {
+            return true;
+          }
+          return false;
+        });
+
+        if (!exists) {
+          final int parkedSeconds = end.difference(start).inSeconds;
+          final Map<String, dynamic> placeholderRaw = <String, dynamic>{
+            'vehicle_id': v.id,
+            'vehicleId': v.id,
+            'vehicle_name': v.displayName,
+            'vehicleName': v.displayName,
+            'plate': v.registrationNumber,
+            'plateNumber': v.registrationNumber,
+            'distance_travelled': 0.0,
+            'distanceKm': 0.0,
+            'distance': 0.0,
+            'running_seconds': 0,
+            'duration_seconds': 0,
+            'idle_seconds': 0,
+            'parked_seconds': parkedSeconds,
+            'stopped_seconds': parkedSeconds,
+            'max_speed': 0.0,
+            'avg_speed': 0.0,
+            'trip_count': 0,
+            'stoppage_count': 0,
+            'overspeeding_count': 0,
+            'start_time': start.toIso8601String(),
+            'end_time': end.toIso8601String(),
+            'date': start.toIso8601String(),
+            'status': 'Parked',
+          };
+          completeRows.add(ReportRow(
+            cells: placeholderRaw.map((k, v) => MapEntry(k, v?.toString() ?? '')),
+            vehicleName: v.displayName,
+            raw: placeholderRaw,
+            distanceKm: 0.0,
+            durationSeconds: 0,
+            speed: 0.0,
+            timestamp: start,
+          ));
+        }
+      }
+
+      finalSingleRes = ReportResult(
+        rows: completeRows,
+        summary: ReportSummary.fromRows(completeRows),
+        columns: finalSingleRes.columns.isNotEmpty
+            ? finalSingleRes.columns
+            : (completeRows.isNotEmpty ? completeRows.first.cells.keys.toList() : <String>[]),
+      );
+    }
+
     return await _enrichResult(
       res: finalSingleRes,
       type: type,
@@ -945,9 +1029,8 @@ class ReportRepository {
 
         case ReportType.consolidated:
         case ReportType.fuelConsolidated:
-          final double dist = row.distanceTravelled ?? (row.distanceKm ?? 0.0);
-          final int dur = row.durationSecVal ?? row.runningSeconds ?? 0;
-          return dist > 0.001 || dur > 0;
+          // Consolidated reports must show ALL vehicles in the fleet (even if 0 km / parked all day)
+          return true;
 
         case ReportType.overspeeding:
           final double spd = row.maxSpeedVal ?? (row.speed ?? 0.0);
