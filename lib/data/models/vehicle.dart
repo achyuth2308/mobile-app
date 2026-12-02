@@ -1860,4 +1860,145 @@ class Vehicle extends Equatable {
         type,
         driverName,
       ];
+
+  /// Effective mileage (km/L) for range estimation.
+  double? get effectiveMileage {
+    if (estimatedMileage != null && estimatedMileage! > 0) return estimatedMileage;
+    final dynamic meta = raw['metadata'];
+    final dynamic m = raw['manual_mileage'] ??
+        raw['expected_mileage'] ??
+        (meta is Map ? (meta['expectedMileage'] ?? meta['mileage']) : null);
+    if (m != null) {
+      final double? parsed = double.tryParse(m.toString());
+      if (parsed != null && parsed > 0) return parsed;
+    }
+    return null;
+  }
+
+  /// Resolves per-tank fuel readings from `raw['tanks']` / `raw['tanksTelemetry']`
+  /// and `metadata.fuelCalibration.tanks`, falling back to single-tank `fuelLevel`.
+  List<TankReading> get tankReadings {
+    final dynamic meta = raw['metadata'];
+    final Map<dynamic, dynamic> metaMap = meta is Map ? meta : const <dynamic, dynamic>{};
+    final dynamic fuelCal = metaMap['fuelCalibration'];
+    final Map<dynamic, dynamic> fuelCalMap = fuelCal is Map ? fuelCal : const <dynamic, dynamic>{};
+    final dynamic fuelConfig = metaMap['fuelConfig'];
+    final Map<dynamic, dynamic> fuelConfigMap = fuelConfig is Map ? fuelConfig : const <dynamic, dynamic>{};
+
+    final dynamic tanksCfgRaw = fuelCalMap['tanks'];
+    final Map<dynamic, dynamic> tanksCfg = tanksCfgRaw is Map ? tanksCfgRaw : const <dynamic, dynamic>{};
+
+    final dynamic tanksTelemRaw = raw['tanks'] ?? raw['tanksTelemetry'];
+    final Map<dynamic, dynamic> tanksTelem = tanksTelemRaw is Map ? tanksTelemRaw : const <dynamic, dynamic>{};
+
+    final int configuredNoOfTanks = int.tryParse(
+          (fuelConfigMap['noOfTank'] ??
+                  fuelCalMap['noOfTank'] ??
+                  metaMap['numberOfTanks'] ??
+                  metaMap['numTank'] ??
+                  metaMap['noOfTank'] ??
+                  1)
+              .toString(),
+        ) ??
+        1;
+
+    final bool isMulti = configuredNoOfTanks >= 2 || tanksCfg.length >= 2 || tanksTelem.length >= 2;
+    final double totalFuel = fuelLevel ?? 0.0;
+
+    if (!isMulti) {
+      final double cap = double.tryParse(
+            (raw['tank_capacity'] ??
+                    raw['tankCapacity'] ??
+                    metaMap['tankSize'] ??
+                    fuelCalMap['tankSize'] ??
+                    fuelConfigMap['tankSize'] ??
+                    0)
+                .toString(),
+          ) ??
+          0.0;
+      final int pct = cap > 0 ? ((totalFuel / cap) * 100).round().clamp(0, 100) : 0;
+      return <TankReading>[
+        TankReading(
+          tankIndex: 1,
+          name: 'Tank 1',
+          litres: totalFuel,
+          capacity: cap,
+          percentage: pct,
+        ),
+      ];
+    }
+
+    Map<dynamic, dynamic> pick(Map<dynamic, dynamic> map, int idx) {
+      final dynamic v = map['$idx'] ?? map[idx];
+      return v is Map ? v : const <dynamic, dynamic>{};
+    }
+
+    final int count = [configuredNoOfTanks, tanksCfg.length, tanksTelem.length, 2].reduce((a, b) => a > b ? a : b);
+    final List<TankReading> list = <TankReading>[];
+    bool anyMissing = false;
+
+    for (int i = 1; i <= count; i++) {
+      final Map<dynamic, dynamic> cfg = pick(tanksCfg, i);
+      final Map<dynamic, dynamic> telem = pick(tanksTelem, i);
+      final double cap = double.tryParse(
+            (telem['capacity'] ?? cfg['tankSize'] ?? cfg['capacity'] ?? (i == 1 ? metaMap['tankSize'] : 0) ?? 0)
+                .toString(),
+          ) ??
+          0.0;
+      final double? litres = telem['litres'] != null ? double.tryParse(telem['litres'].toString()) : null;
+      if (litres == null) anyMissing = true;
+      final double resolvedLitres = litres ?? 0.0;
+      final int pct = telem['fillPercentage'] != null
+          ? (int.tryParse(telem['fillPercentage'].toString()) ?? 0).clamp(0, 100)
+          : (cap > 0 ? ((resolvedLitres / cap) * 100).round().clamp(0, 100) : 0);
+
+      list.add(
+        TankReading(
+          tankIndex: i,
+          name: 'Tank $i',
+          litres: resolvedLitres,
+          capacity: cap,
+          percentage: pct,
+        ),
+      );
+    }
+
+    // Only distribute proportionally if NO individual tank readings exist
+    if (anyMissing && list.every((t) => t.litres == 0.0) && totalFuel > 0) {
+      final double sumCap = list.fold<double>(0.0, (s, t) => s + t.capacity);
+      if (sumCap > 0) {
+        return list.map((t) {
+          final double l = totalFuel * (t.capacity / sumCap);
+          final int pct = t.capacity > 0 ? ((l / t.capacity) * 100).round().clamp(0, 100) : 0;
+          return TankReading(
+            tankIndex: t.tankIndex,
+            name: t.name,
+            litres: l,
+            capacity: t.capacity,
+            percentage: pct,
+          );
+        }).toList();
+      }
+    }
+
+    return list;
+  }
+
+  bool get hasTwoTanks => tankReadings.length >= 2;
+}
+
+class TankReading {
+  const TankReading({
+    required this.tankIndex,
+    required this.name,
+    required this.litres,
+    required this.capacity,
+    required this.percentage,
+  });
+
+  final int tankIndex;
+  final String name;
+  final double litres;
+  final double capacity;
+  final int percentage;
 }

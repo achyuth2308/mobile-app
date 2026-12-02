@@ -814,13 +814,13 @@ class _VehicleStatusCardState extends ConsumerState<_VehicleStatusCard>
     }
 
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF0F172A) : Theme.of(context).colorScheme.surface,
         border: Border.all(
           color: isDark ? const Color(0xFF1E293B) : Theme.of(context).colorScheme.outlineVariant,
         ),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -831,7 +831,7 @@ class _VehicleStatusCardState extends ConsumerState<_VehicleStatusCard>
                 Text(
                   'Vehicle Status',
                   style: TextStyle(
-                    fontSize: 18,
+                    fontSize: 15,
                     fontWeight: FontWeight.bold,
                     color: isDark ? Colors.white : const Color(0xFF1E293B),
                   ),
@@ -938,12 +938,12 @@ class _VehicleStatusCardState extends ConsumerState<_VehicleStatusCard>
                           customBorder: const CircleBorder(),
                           onTap: _handleRefresh,
                           child: Padding(
-                            padding: const EdgeInsets.all(7.0),
+                            padding: const EdgeInsets.all(5.0),
                             child: RotationTransition(
                               turns: _animController,
                               child: Icon(
                                 Icons.refresh_rounded,
-                                size: 19,
+                                size: 16,
                                 color: isDark ? Colors.white70 : const Color(0xFF475569),
                               ),
                             ),
@@ -955,9 +955,9 @@ class _VehicleStatusCardState extends ConsumerState<_VehicleStatusCard>
                 ),
               ],
             ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           Container(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
               gradient: isDark
                   ? LinearGradient(
@@ -975,15 +975,15 @@ class _VehicleStatusCardState extends ConsumerState<_VehicleStatusCard>
                     ? iconBg.withValues(alpha: 0.4)
                     : Theme.of(context).colorScheme.outlineVariant,
               ),
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(12),
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 // Icon with double ring
                 Container(
-                  width: 52,
-                  height: 52,
+                  width: 40,
+                  height: 40,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     border: Border.all(color: iconBg.withValues(alpha: 0.5), width: 2),
@@ -994,10 +994,10 @@ class _VehicleStatusCardState extends ConsumerState<_VehicleStatusCard>
                       color: iconBg,
                       shape: BoxShape.circle,
                     ),
-                    child: Icon(icon, color: isDark ? const Color(0xFF0F172A) : Colors.white, size: 26),
+                    child: Icon(icon, color: isDark ? const Color(0xFF0F172A) : Colors.white, size: 20),
                   ),
                 ),
-                const SizedBox(width: 16),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1005,7 +1005,7 @@ class _VehicleStatusCardState extends ConsumerState<_VehicleStatusCard>
                       Text(
                         statusTitle,
                         style: TextStyle(
-                          fontSize: 15,
+                          fontSize: 13.5,
                           fontWeight: FontWeight.bold,
                           color: textCol,
                         ),
@@ -1101,13 +1101,13 @@ class _TripSummaryCard extends StatelessWidget {
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF0F172A) : Theme.of(context).colorScheme.surface,
         border: Border.all(
           color: isDark ? const Color(0xFF1E293B) : Theme.of(context).colorScheme.outlineVariant,
         ),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1115,12 +1115,12 @@ class _TripSummaryCard extends StatelessWidget {
           Text(
             'Trip Summary',
             style: TextStyle(
-              fontSize: 18,
+              fontSize: 15,
               fontWeight: FontWeight.bold,
               color: isDark ? Colors.white : const Color(0xFF1E293B),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 10),
           IntrinsicHeight(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1166,7 +1166,7 @@ class _TripSummaryCard extends StatelessWidget {
     required String title,
     required String value,
     required String subtitle,
-    double iconSize = 16,
+    double iconSize = 12,
   }) {
     return Expanded(
       child: Column(
@@ -1175,43 +1175,46 @@ class _TripSummaryCard extends StatelessWidget {
           Row(
             children: [
               Container(
-                width: 24,
-                height: 24,
+                width: 20,
+                height: 20,
                 decoration: BoxDecoration(
                   color: iconBgColor,
                   shape: BoxShape.circle,
                 ),
                 child: Icon(icon, size: iconSize, color: Colors.white),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               Expanded(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: iconBgColor,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: iconBgColor,
+                    ),
+                    maxLines: 1,
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 5),
           Text(
             value,
             style: TextStyle(
-              fontSize: 14,
+              fontSize: 13,
               fontWeight: FontWeight.bold,
               color: isDark ? Colors.white : const Color(0xFF1E293B),
             ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 2),
           Text(
             subtitle,
             style: TextStyle(
-              fontSize: 12,
+              fontSize: 11,
               color: isDark ? Colors.white70 : const Color(0xFF64748B),
             ),
           ),

@@ -20,6 +20,7 @@ import '../../../providers/auth_provider.dart';
 import '../../../shared/widgets/live_address.dart';
 import '../../live_map/widgets/map_tiles.dart';
 import '../../live_map/widgets/vehicle_marker.dart';
+import '../widgets/fuel_tank_gauge_card.dart';
 import '../widgets/telemetry_grid.dart';
 
 /// Live tab: a pinned mini-map plus a full telemetry grid, both updating
@@ -278,6 +279,10 @@ class _VehicleLiveTabState extends ConsumerState<VehicleLiveTab>
         const SizedBox(height: Gap.md),
         _LiveStatusLocationCard(vehicle: vehicle),
         const SizedBox(height: Gap.md),
+        if (vehicle.hasHardwareFuelSensor || vehicle.fuelLevel != null) ...<Widget>[
+          FuelTankGaugeCard(vehicle: vehicle),
+          const SizedBox(height: Gap.md),
+        ],
         TelemetryGrid(vehicle: vehicle),
         const SizedBox(height: Gap.md),
         _LiveQuickActions(

@@ -314,7 +314,7 @@ class _FuelTracksAppState extends ConsumerState<FuelTracksApp> {
               child: SafetyParkingTheftOverlay(
                 child: MediaQuery.withClampedTextScaling(
                   minScaleFactor: 0.85,
-                  maxScaleFactor: 1.35,
+                  maxScaleFactor: 1.15,
                   child: child ?? const SizedBox.shrink(),
                 ),
               ),
