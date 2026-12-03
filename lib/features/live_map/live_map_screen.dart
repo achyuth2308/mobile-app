@@ -20,7 +20,6 @@ import '../../providers/core_providers.dart';
 import '../../providers/fleet_provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../shared/widgets/app_states.dart';
-import '../../shared/widgets/glass_card.dart';
 import '../../core/utils/share_helper.dart';
 import 'providers/live_map_providers.dart';
 import 'widgets/stoppage_detail_card.dart';
@@ -819,18 +818,21 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen>
                     _MapButton(
                       icon: Icons.layers_rounded,
                       tooltip: 'Change map style',
+                      backgroundColor: const Color(0xFF4F46E5),
                       onTap: _showMapStylePicker,
                     ),
                     const SizedBox(height: Gap.sm),
                     _MapButton(
                       icon: Icons.fit_screen_rounded,
                       tooltip: 'Fit all vehicles',
+                      backgroundColor: const Color(0xFF0284C7),
                       onTap: () => _fitAll(vehicles),
                     ),
                     const SizedBox(height: Gap.sm),
                     _MapButton(
                       icon: Icons.add_rounded,
                       tooltip: 'Zoom in',
+                      backgroundColor: const Color(0xFF0F172A),
                       onTap: () {
                         if (_useGoogleMap) {
                           _googleMap.zoomIn();
@@ -842,10 +844,11 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen>
                         }
                       },
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: Gap.sm),
                     _MapButton(
                       icon: Icons.remove_rounded,
                       tooltip: 'Zoom out',
+                      backgroundColor: const Color(0xFF475569),
                       onTap: () {
                         if (_useGoogleMap) {
                           _googleMap.zoomOut();
@@ -866,6 +869,8 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen>
                       tooltip: _showTodayHistoryRoute
                           ? 'Return to Live Map'
                           : "Show today's route & stops",
+                      backgroundColor: const Color(0xFFEA580C),
+                      activeColor: const Color(0xFF059669),
                       isActive: _showTodayHistoryRoute,
                       onTap: () {
                         setState(() {
@@ -1217,45 +1222,46 @@ class _MapButton extends StatelessWidget {
     required this.icon,
     required this.tooltip,
     required this.onTap,
+    required this.backgroundColor,
+    this.activeColor = const Color(0xFF059669),
     this.isActive = false,
   });
 
   final IconData icon;
   final String tooltip;
   final VoidCallback onTap;
+  final Color backgroundColor;
+  final Color activeColor;
   final bool isActive;
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final Color fill = isActive ? activeColor : backgroundColor;
 
     return Tooltip(
       message: tooltip,
-      child: SizedBox(
-        width: 44,
-        height: 44,
-        child: GlassCard(
-          padding: EdgeInsets.zero,
-          borderRadius: Corners.rPill,
-          opacity: Theme.of(context).brightness == Brightness.dark ? 0.4 : 0.65,
-          blur: 16,
+      child: Material(
+        elevation: 4,
+        shadowColor: Colors.black38,
+        shape: CircleBorder(
+          side: BorderSide(
+            color: Colors.white.withValues(alpha: 0.92),
+            width: isActive ? 2.0 : 1.5,
+          ),
+        ),
+        color: fill,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          customBorder: const CircleBorder(),
           onTap: onTap,
-          child: Container(
-            decoration: isActive
-                ? BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: const Color(0xFF10B981).withValues(alpha: 0.22),
-                    border: Border.all(
-                      color: const Color(0xFF10B981),
-                      width: 1.5,
-                    ),
-                  )
-                : null,
+          child: SizedBox(
+            width: 44,
+            height: 44,
             child: Center(
               child: Icon(
                 icon,
                 size: 20,
-                color: isActive ? const Color(0xFF10B981) : scheme.onSurface,
+                color: Colors.white,
               ),
             ),
           ),

@@ -253,11 +253,13 @@ class _VehiclePeekSheetState extends ConsumerState<VehiclePeekSheet> {
 
     final asyncData = ref.watch(vehicleDailyHistoryProvider(widget.vehicleId));
 
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+
     return Container(
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        boxShadow: [
+        color: isDark ? const Color(0xFF0F172A) : Colors.white,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        boxShadow: const [
           BoxShadow(
             color: Colors.black12,
             blurRadius: 16,
@@ -277,7 +279,9 @@ class _VehiclePeekSheetState extends ConsumerState<VehiclePeekSheet> {
                 width: 44,
                 height: 5,
                 decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.outlineVariant,
+                  color: isDark
+                      ? Theme.of(context).colorScheme.outlineVariant
+                      : const Color(0xFFCBD5E1),
                   borderRadius: BorderRadius.circular(2.5),
                 ),
               ),
@@ -320,9 +324,9 @@ class _VehiclePeekSheetState extends ConsumerState<VehiclePeekSheet> {
                           Container(
                             padding: const EdgeInsets.all(16),
                             decoration: BoxDecoration(
-                              color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF0F172A) : Theme.of(context).colorScheme.surface,
+                              color: isDark ? const Color(0xFF0F172A) : Colors.white,
                               border: Border.all(
-                                color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF1E293B) : Theme.of(context).colorScheme.outlineVariant,
+                                color: isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0),
                               ),
                               borderRadius: BorderRadius.circular(16),
                             ),
@@ -426,10 +430,10 @@ class _VehiclePeekSheetState extends ConsumerState<VehiclePeekSheet> {
                                                           child: Container(
                                                             padding: const EdgeInsets.all(12),
                                                             decoration: BoxDecoration(
-                                                              color: isDark ? const Color(0xFF0B1020) : Theme.of(context).colorScheme.surface,
+                                                              color: isDark ? const Color(0xFF0B1020) : Colors.white,
                                                               borderRadius: BorderRadius.circular(12),
                                                               border: Border.all(
-                                                                color: isDark ? drivingColor.withValues(alpha: 0.5) : Theme.of(context).colorScheme.outlineVariant,
+                                                                color: isDark ? drivingColor.withValues(alpha: 0.5) : const Color(0xFFE2E8F0),
                                                               ),
                                                             ),
                                                             child: Column(
@@ -462,10 +466,10 @@ class _VehiclePeekSheetState extends ConsumerState<VehiclePeekSheet> {
                                                           child: Container(
                                                             padding: const EdgeInsets.all(12),
                                                             decoration: BoxDecoration(
-                                                              color: isDark ? const Color(0xFF0B1020) : Theme.of(context).colorScheme.surface,
+                                                              color: isDark ? const Color(0xFF0B1020) : Colors.white,
                                                               borderRadius: BorderRadius.circular(12),
                                                               border: Border.all(
-                                                                color: isDark ? drivingColor.withValues(alpha: 0.5) : Theme.of(context).colorScheme.outlineVariant,
+                                                                color: isDark ? drivingColor.withValues(alpha: 0.5) : const Color(0xFFE2E8F0),
                                                               ),
                                                             ),
                                                             child: Column(
@@ -816,9 +820,9 @@ class _VehicleStatusCardState extends ConsumerState<_VehicleStatusCard>
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF0F172A) : Theme.of(context).colorScheme.surface,
+        color: isDark ? const Color(0xFF0F172A) : Colors.white,
         border: Border.all(
-          color: isDark ? const Color(0xFF1E293B) : Theme.of(context).colorScheme.outlineVariant,
+          color: isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0),
         ),
         borderRadius: BorderRadius.circular(14),
       ),
@@ -969,11 +973,11 @@ class _VehicleStatusCardState extends ConsumerState<_VehicleStatusCard>
                       end: Alignment.centerRight,
                     )
                   : null,
-              color: isDark ? null : Theme.of(context).colorScheme.surface,
+              color: isDark ? null : Colors.white,
               border: Border.all(
                 color: isDark
                     ? iconBg.withValues(alpha: 0.4)
-                    : Theme.of(context).colorScheme.outlineVariant,
+                    : const Color(0xFFE2E8F0),
               ),
               borderRadius: BorderRadius.circular(12),
             ),
@@ -1161,9 +1165,9 @@ class _TripSummaryCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF0F172A) : Theme.of(context).colorScheme.surface,
+        color: isDark ? const Color(0xFF0F172A) : Colors.white,
         border: Border.all(
-          color: isDark ? const Color(0xFF1E293B) : Theme.of(context).colorScheme.outlineVariant,
+          color: isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0),
         ),
         borderRadius: BorderRadius.circular(14),
       ),
