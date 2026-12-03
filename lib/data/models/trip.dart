@@ -13,6 +13,8 @@ class TrackPoint extends Equatable {
     this.heading = 0,
     this.ignition = false,
     this.address,
+    this.fuel,
+    this.tanks,
   });
 
   final double latitude;
@@ -22,6 +24,8 @@ class TrackPoint extends Equatable {
   final double heading;
   final bool ignition;
   final String? address;
+  final double? fuel;
+  final Map<String, dynamic>? tanks;
 
   LatLng get latLng => LatLng(latitude, longitude);
 
@@ -48,6 +52,18 @@ class TrackPoint extends Equatable {
       heading: asDouble(json, <String>['direction', 'heading', 'course', 'bearing', 'angle']),
       ignition: asBool(json, <String>['ignition', 'ign', 'acc']),
       address: asStringOrNull(json, <String>['address', 'location']),
+      fuel: asDoubleOrNull(json, <String>[
+        'filteredFuel',
+        'filtered_fuel',
+        'fuel',
+        'fuelLitres',
+        'fuel_litres',
+      ]),
+      tanks: (json['tanks'] is Map)
+          ? Map<String, dynamic>.from(json['tanks'] as Map)
+          : (json['obd_data'] is Map && (json['obd_data'] as Map)['tanks'] is Map)
+              ? Map<String, dynamic>.from((json['obd_data'] as Map)['tanks'] as Map)
+              : null,
     );
   }
 

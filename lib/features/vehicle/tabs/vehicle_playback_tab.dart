@@ -259,6 +259,8 @@ class _VehiclePlaybackTabState extends ConsumerState<VehiclePlaybackTab>
       heading: a.heading + (b.heading - a.heading) * t,
       ignition: t < 0.5 ? a.ignition : b.ignition,
       address: t < 0.5 ? a.address : b.address,
+      fuel: t < 0.5 ? a.fuel : b.fuel,
+      tanks: t < 0.5 ? a.tanks : b.tanks,
     );
   }
 
@@ -1393,9 +1395,42 @@ class _VehiclePlaybackTabState extends ConsumerState<VehiclePlaybackTab>
                       child: AnimatedOpacity(
                         duration: const Duration(milliseconds: 500),
                         opacity: _hasStartedPlayback ? 1.0 : 0.0,
-                        child: _SpeedGauge(
-                          key: const ValueKey('playback_speed_gauge'),
-                          speed: _currentPoint.speed,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: <Widget>[
+                            _SpeedGauge(
+                              key: const ValueKey('playback_speed_gauge'),
+                              speed: _currentPoint.speed,
+                            ),
+                            Builder(
+                              builder: (BuildContext context) {
+                                TrackPoint? fuelPt = (_currentPoint.fuel != null ||
+                                        _currentPoint.tanks != null)
+                                    ? _currentPoint
+                                    : null;
+                                if (fuelPt == null && _points.isNotEmpty) {
+                                  final int idx = _playbackProgress
+                                      .floor()
+                                      .clamp(0, _points.length - 1);
+                                  for (int i = idx; i >= 0; i--) {
+                                    if (_points[i].fuel != null ||
+                                        _points[i].tanks != null) {
+                                      fuelPt = _points[i];
+                                      break;
+                                    }
+                                  }
+                                }
+                                if (fuelPt == null) {
+                                  return const SizedBox.shrink();
+                                }
+                                return Padding(
+                                  padding: const EdgeInsets.only(left: 10),
+                                  child: _PlaybackFuelPill(point: fuelPt),
+                                );
+                              },
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -2355,6 +2390,68 @@ class _RouteEndpoint extends StatelessWidget {
 
 
 /// Circular speed gauge — mirrors the web app's bottom-left speedometer.
+class _PlaybackFuelPill extends StatelessWidget {
+  const _PlaybackFuelPill({required this.point});
+  final TrackPoint point;
+
+  @override
+  Widget build(BuildContext context) {
+    final Map<String, dynamic>? rawTanks = point.tanks;
+    final List<String> parts = <String>[];
+    if (rawTanks != null && rawTanks.length >= 2) {
+      final List<String> keys = rawTanks.keys.toList()..sort();
+      for (final String k in keys) {
+        final dynamic t = rawTanks[k];
+        if (t is Map) {
+          final double? l =
+              double.tryParse((t['litres'] ?? t['sensor1Litres'] ?? '').toString());
+          if (l != null) {
+            parts.add('T$k: ${l.toStringAsFixed(1)} L');
+          }
+        }
+      }
+    }
+    final String label = parts.isNotEmpty
+        ? parts.join('  •  ')
+        : 'Fuel: ${(point.fuel ?? 0).toStringAsFixed(1)} L';
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: const Color(0xE60F172A),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0x33FFFFFF)),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x26000000),
+            blurRadius: 8,
+            offset: Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          const Icon(
+            Icons.local_gas_station_rounded,
+            color: Color(0xFF38BDF8),
+            size: 15,
+          ),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _SpeedGauge extends StatelessWidget {
   const _SpeedGauge({super.key, required this.speed});
 

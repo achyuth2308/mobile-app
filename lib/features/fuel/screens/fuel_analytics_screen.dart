@@ -182,11 +182,180 @@ class FuelAnalyticsScreen extends ConsumerWidget {
           final double heroGraphHeight =
               (screenHeight * 0.56).clamp(400.0, 540.0);
 
-          final double currentFuel = data.points.isNotEmpty
-              ? data.points.last.displayFuel
-              : 0.0;
-          final double tankPct = summary.tankSize > 0
-              ? ((currentFuel / summary.tankSize) * 100.0).clamp(0.0, 100.0)
+          final dynamic vMeta = currentVehicle?.raw['metadata'];
+          final dynamic vCal = vMeta is Map
+              ? (vMeta['fuelCalibration'] ?? vMeta['fuel'])
+              : null;
+          final dynamic vCalTanks = vCal is Map ? vCal['tanks'] : null;
+          final dynamic vLiveTanks = currentVehicle?.raw['tanks'] ??
+              (currentVehicle?.raw['obd_data'] is Map
+                  ? (currentVehicle!.raw['obd_data'] as Map)['tanks']
+                  : null);
+          final bool vehicleHasTwoTanks = (vCalTanks is Map &&
+                  (vCalTanks.containsKey('2') || vCalTanks.containsKey(2))) ||
+              (vLiveTanks is Map &&
+                  (vLiveTanks.containsKey('2') || vLiveTanks.containsKey(2)));
+
+          final bool hasDualSensors = vehicleHasTwoTanks ||
+              data.points.any(
+                (FuelTelemetryPoint pt) =>
+                    pt.sensor2Fuel != null ||
+                    (pt.tanks != null &&
+                        (pt.tanks!.containsKey('2') ||
+                            pt.tanks!.containsKey(2))),
+              );
+          final bool isMultiTank = vehicleHasTwoTanks ||
+              data.points.any(
+                (FuelTelemetryPoint pt) =>
+                    pt.tanks != null &&
+                    (pt.tanks!.containsKey('2') || pt.tanks!.containsKey(2)),
+              );
+          final String sensorLabel1 = isMultiTank ? 'Tank 1' : 'Sensor 1';
+          final String sensorLabel2 = isMultiTank ? 'Tank 2' : 'Sensor 2';
+
+          double activeTankCap = summary.tankSize;
+          if (hasDualSensors) {
+            final String tKey = state.activeSensor == 2 ? '2' : '1';
+            bool foundCap = false;
+            for (final FuelTelemetryPoint pt in data.points) {
+              final dynamic tObj =
+                  pt.tanks?[tKey] ?? pt.tanks?[state.activeSensor];
+              if (tObj is Map && tObj['capacity'] != null) {
+                final double? cap =
+                    double.tryParse(tObj['capacity'].toString());
+                if (cap != null && cap > 0) {
+                  activeTankCap = cap;
+                  foundCap = true;
+                  break;
+                }
+              }
+            }
+            if (!foundCap && vCalTanks is Map) {
+              final dynamic tCfg =
+                  vCalTanks[tKey] ?? vCalTanks[state.activeSensor];
+              if (tCfg is Map && tCfg['tankSize'] != null) {
+                final double? cap =
+                    double.tryParse(tCfg['tankSize'].toString());
+                if (cap != null && cap > 0) activeTankCap = cap;
+              }
+            }
+          }
+
+          final List<FuelTelemetryPoint> chartPoints = hasDualSensors
+              ? data.points.map((FuelTelemetryPoint pt) {
+                  final double sVal = pt.fuelForSensor(state.activeSensor);
+                  return pt.copyWith(
+                    fuel: sVal,
+                    filteredFuel: sVal,
+                    normalizedFuel: sVal,
+                  );
+                }).toList()
+              : data.points;
+
+          List<Map<String, dynamic>> activeRefuelEvents = data.refuelEvents;
+          List<Map<String, dynamic>> activeTheftEvents = data.theftEvents;
+          double activeTotalFill = summary.totalFuelFill;
+          double activeTheftDrain = summary.theftDrain;
+
+          if (hasDualSensors && chartPoints.length >= 2) {
+            final List<Map<String, dynamic>> tRefuels = <Map<String, dynamic>>[];
+            final List<Map<String, dynamic>> tThefts = <Map<String, dynamic>>[];
+            double fillSum = 0.0;
+            double theftSum = 0.0;
+            final double minEventLitres =
+                (activeTankCap * 0.04).clamp(5.0, 15.0);
+
+            int i = 0;
+            while (i < chartPoints.length - 1) {
+              final double startF = chartPoints[i].displayFuel;
+              final double nextF = chartPoints[i + 1].displayFuel;
+              final double step = nextF - startF;
+
+              if (step > 1.5) {
+                int j = i + 1;
+                int peakIdx = j;
+                double peakF = nextF;
+                while (j + 1 < chartPoints.length &&
+                    chartPoints[j + 1].displayFuel > peakF + 0.2) {
+                  j++;
+                  peakF = chartPoints[j].displayFuel;
+                  peakIdx = j;
+                }
+                final double gain = peakF - startF;
+                if (gain >= minEventLitres) {
+                  fillSum += gain;
+                  tRefuels.add(<String, dynamic>{
+                    'timestamp': chartPoints[peakIdx].timestamp,
+                    'liters': gain,
+                    'litres': gain,
+                    'startFuel': startF,
+                    'endFuel': peakF,
+                    'address': chartPoints[peakIdx].address,
+                  });
+                }
+                i = peakIdx;
+                continue;
+              }
+
+              if (step < -1.5 && chartPoints[i].speed <= 2.0) {
+                int j = i + 1;
+                double troughF = nextF;
+                while (j + 1 < chartPoints.length &&
+                    chartPoints[j + 1].displayFuel <= troughF + 1.0 &&
+                    chartPoints[j + 1].speed <= 2.0) {
+                  j++;
+                  if (chartPoints[j].displayFuel < troughF) {
+                    troughF = chartPoints[j].displayFuel;
+                  }
+                }
+                final double drop = startF - troughF;
+                if (drop >= minEventLitres) {
+                  theftSum += drop;
+                  tThefts.add(<String, dynamic>{
+                    'timestamp': chartPoints[j].timestamp,
+                    'liters': drop,
+                    'litres': drop,
+                    'startFuel': startF,
+                    'endFuel': troughF,
+                    'address': chartPoints[j].address,
+                  });
+                }
+                i = j;
+                continue;
+              }
+              i++;
+            }
+
+            activeRefuelEvents = tRefuels;
+            activeTheftEvents = tThefts;
+            activeTotalFill = fillSum;
+            activeTheftDrain = theftSum;
+          }
+
+          final FuelReportSummary activeSummary =
+              hasDualSensors && chartPoints.isNotEmpty
+                  ? FuelReportSummary.calculateFromPoints(
+                      chartPoints,
+                      startDate: summary.startDate,
+                      endDate: summary.endDate,
+                      backendFill: activeTotalFill,
+                      backendTheft: activeTheftDrain,
+                      backendDistance: summary.tripDistance,
+                      movingHours: summary.movingHours,
+                      idleHours: summary.idleHours,
+                      maxSpeed: summary.maxSpeed,
+                      avgSpeed: summary.avgSpeed,
+                      tankSize: activeTankCap,
+                      currentStatus: summary.currentStatus,
+                      currentSpeed: summary.currentSpeed,
+                      vehicleGroup: summary.vehicleGroup,
+                    )
+                  : summary;
+
+          final double currentFuel =
+              chartPoints.isNotEmpty ? chartPoints.last.displayFuel : 0.0;
+          final double tankPct = activeTankCap > 0
+              ? ((currentFuel / activeTankCap) * 100.0).clamp(0.0, 100.0)
               : 0.0;
           final Color tankColor = tankPct > 30
               ? const Color(0xFF16A34A)
@@ -239,17 +408,21 @@ class FuelAnalyticsScreen extends ConsumerWidget {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Row(
+                                  Wrap(
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    spacing: 5,
+                                    runSpacing: 2,
                                     children: [
                                       Text(
-                                        'Tank: ${summary.tankSize.round()} L',
+                                        '${hasDualSensors ? (state.activeSensor == 2 ? sensorLabel2 : sensorLabel1) : 'Tank'}: ${activeTankCap.round()} L',
                                         style: const TextStyle(
                                           fontSize: 11.5,
                                           fontWeight: FontWeight.w700,
                                           color: Color(0xFF334155),
                                         ),
                                       ),
-                                      const Text('  •  ',
+                                      const Text('•',
                                           style: TextStyle(
                                               color: Color(0xFFCBD5E1),
                                               fontSize: 11)),
@@ -261,7 +434,6 @@ class FuelAnalyticsScreen extends ConsumerWidget {
                                           color: Color(0xFF0284C7),
                                         ),
                                       ),
-                                      const SizedBox(width: 5),
                                       Container(
                                         padding: const EdgeInsets.symmetric(
                                             horizontal: 5, vertical: 1.5),
@@ -345,6 +517,39 @@ class FuelAnalyticsScreen extends ConsumerWidget {
                         ),
                       ),
 
+                      // Dual-Sensor / Dual-Tank Segmented Toggle (shown only when 2 sensors/tanks exist)
+                      if (hasDualSensors) ...[
+                        Container(
+                          height: 44,
+                          padding: const EdgeInsets.all(3),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: _sensorSegmentButton(
+                                  label: sensorLabel1,
+                                  isSelected: state.activeSensor == 1,
+                                  onTap: () => notifier.setActiveSensor(1),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Expanded(
+                                child: _sensorSegmentButton(
+                                  label: sensorLabel2,
+                                  isSelected: state.activeSensor == 2,
+                                  onTap: () => notifier.setActiveSensor(2),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+
                       // Interactive Series Toggles: Fuel, Speed, Engine
                       Row(
                         children: [
@@ -398,14 +603,14 @@ class FuelAnalyticsScreen extends ConsumerWidget {
                       const SizedBox(height: 6),
 
                       FuelAnalyticsChart(
-                        points: data.points,
+                        points: chartPoints,
                         height: heroGraphHeight,
                         showFilteredFuel: state.showFilteredFuel,
                         showSpeed: state.showSpeed,
                         showEngine: state.showEngine,
-                        refuelEvents: data.refuelEvents,
-                        theftEvents: data.theftEvents,
-                        tankCapacity: summary.tankSize,
+                        refuelEvents: activeRefuelEvents,
+                        theftEvents: activeTheftEvents,
+                        tankCapacity: activeTankCap,
                       ),
                     ],
                   ),
@@ -423,9 +628,9 @@ class FuelAnalyticsScreen extends ConsumerWidget {
                         bgColor: const Color(0xFFEFF6FF),
                         title: 'Fuel Consumed',
                         value:
-                            '${summary.totalFuelConsumed.toStringAsFixed(1)} L',
-                        subtitle: summary.mileageKmpl > 0
-                            ? '${summary.mileageKmpl.toStringAsFixed(1)} km/L avg'
+                            '${activeSummary.totalFuelConsumed.toStringAsFixed(1)} L',
+                        subtitle: activeSummary.mileageKmpl > 0
+                            ? '${activeSummary.mileageKmpl.toStringAsFixed(1)} km/L avg'
                             : null,
                       ),
                     ),
@@ -439,8 +644,8 @@ class FuelAnalyticsScreen extends ConsumerWidget {
                         bgColor: const Color(0xFFFFF7ED),
                         title: 'Trip Distance',
                         value: '${summary.tripDistance.toStringAsFixed(1)} km',
-                        subtitle: summary.totalFuelConsumed > 0
-                            ? '${(summary.tripDistance / summary.totalFuelConsumed).toStringAsFixed(1)} km/L'
+                        subtitle: activeSummary.totalFuelConsumed > 0
+                            ? '${(summary.tripDistance / activeSummary.totalFuelConsumed).toStringAsFixed(1)} km/L'
                             : null,
                       ),
                     ),
@@ -458,9 +663,9 @@ class FuelAnalyticsScreen extends ConsumerWidget {
                         bgColor: const Color(0xFFF0FDF4),
                         title: 'Fuel Filled',
                         value:
-                            '+${summary.totalFuelFill.toStringAsFixed(1)} L',
+                            '+${activeSummary.totalFuelFill.toStringAsFixed(1)} L',
                         subtitle:
-                            '${summary.refuelCount} refill${summary.refuelCount == 1 ? '' : 's'}',
+                            '${activeSummary.refuelCount} refill${activeSummary.refuelCount == 1 ? '' : 's'}',
                         valueColor: const Color(0xFF16A34A),
                       ),
                     ),
@@ -470,20 +675,20 @@ class FuelAnalyticsScreen extends ConsumerWidget {
                     Expanded(
                       child: _kpiCard(
                         icon: Icons.warning_amber_rounded,
-                        iconColor: summary.theftDrain > 0
+                        iconColor: activeSummary.theftDrain > 0
                             ? const Color(0xFFDC2626)
                             : const Color(0xFF64748B),
-                        bgColor: summary.theftDrain > 0
+                        bgColor: activeSummary.theftDrain > 0
                             ? const Color(0xFFFEF2F2)
                             : const Color(0xFFF8FAFC),
                         title: 'Theft / Drain',
-                        value: summary.theftDrain > 0
-                            ? '-${summary.theftDrain.toStringAsFixed(1)} L'
+                        value: activeSummary.theftDrain > 0
+                            ? '-${activeSummary.theftDrain.toStringAsFixed(1)} L'
                             : '0.0 L',
-                        subtitle: summary.theftDrain > 0
-                            ? '${summary.drainCount} drain${summary.drainCount == 1 ? '' : 's'} detected'
+                        subtitle: activeSummary.theftDrain > 0
+                            ? '${activeSummary.drainCount} drain${activeSummary.drainCount == 1 ? '' : 's'} detected'
                             : 'No drain detected',
-                        valueColor: summary.theftDrain > 0
+                        valueColor: activeSummary.theftDrain > 0
                             ? const Color(0xFFDC2626)
                             : const Color(0xFF0F172A),
                       ),
@@ -493,9 +698,13 @@ class FuelAnalyticsScreen extends ConsumerWidget {
                 const SizedBox(height: 12),
 
                 // 3. Fuel Events Breakdown (Refills & Drains)
-                if (data.refuelEvents.isNotEmpty ||
-                    data.theftEvents.isNotEmpty) ...[
-                  _buildEventsBreakdownCard(data),
+                if (activeRefuelEvents.isNotEmpty ||
+                    activeTheftEvents.isNotEmpty) ...[
+                  _buildEventsBreakdownCard(
+                    data,
+                    refuelEvents: activeRefuelEvents,
+                    theftEvents: activeTheftEvents,
+                  ),
                   const SizedBox(height: 12),
                 ],
 
@@ -539,14 +748,14 @@ class FuelAnalyticsScreen extends ConsumerWidget {
                         icon: Icons.local_gas_station_rounded,
                         iconColor: const Color(0xFF334155),
                         label: 'Start Fuel',
-                        value: '${summary.startFuel.toStringAsFixed(1)} L',
+                        value: '${activeSummary.startFuel.toStringAsFixed(1)} L',
                       ),
                       const SizedBox(height: 14),
                       _summaryRow(
                         icon: Icons.local_gas_station_rounded,
                         iconColor: const Color(0xFF334155),
                         label: 'End Fuel',
-                        value: '${summary.endFuel.toStringAsFixed(1)} L',
+                        value: '${activeSummary.endFuel.toStringAsFixed(1)} L',
                       ),
                       const SizedBox(height: 14),
                       _summaryRow(
@@ -554,20 +763,20 @@ class FuelAnalyticsScreen extends ConsumerWidget {
                         iconColor: const Color(0xFF16A34A),
                         label: 'Fuel Filled',
                         value:
-                            '+${summary.totalFuelFill.toStringAsFixed(1)} L',
+                            '+${activeSummary.totalFuelFill.toStringAsFixed(1)} L',
                         valueColor: const Color(0xFF16A34A),
                       ),
                       const SizedBox(height: 14),
                       _summaryRow(
                         icon: Icons.warning_amber_rounded,
-                        iconColor: summary.theftDrain > 0
+                        iconColor: activeSummary.theftDrain > 0
                             ? const Color(0xFFDC2626)
                             : const Color(0xFF64748B),
                         label: 'Theft / Drain',
-                        value: summary.theftDrain > 0
-                            ? '-${summary.theftDrain.toStringAsFixed(1)} L'
+                        value: activeSummary.theftDrain > 0
+                            ? '-${activeSummary.theftDrain.toStringAsFixed(1)} L'
                             : '0.0 L',
-                        valueColor: summary.theftDrain > 0
+                        valueColor: activeSummary.theftDrain > 0
                             ? const Color(0xFFDC2626)
                             : const Color(0xFF0F172A),
                       ),
@@ -577,7 +786,7 @@ class FuelAnalyticsScreen extends ConsumerWidget {
                         iconColor: const Color(0xFF2563EB),
                         label: 'Fuel Consumed',
                         value:
-                            '${summary.totalFuelConsumed.toStringAsFixed(1)} L',
+                            '${activeSummary.totalFuelConsumed.toStringAsFixed(1)} L',
                       ),
                     ],
                   ),
@@ -690,6 +899,50 @@ class FuelAnalyticsScreen extends ConsumerWidget {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _sensorSegmentButton({
+    required String label,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: label,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOut,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: isSelected ? const Color(0xFF0284C7) : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+            boxShadow: isSelected
+                ? <BoxShadow>[
+                    BoxShadow(
+                      color: const Color(0xFF0284C7).withValues(alpha: 0.22),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: isSelected ? Colors.white : const Color(0xFF475569),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -975,7 +1228,14 @@ class FuelAnalyticsScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildEventsBreakdownCard(FuelReportData data) {
+  Widget _buildEventsBreakdownCard(
+    FuelReportData data, {
+    List<Map<String, dynamic>>? refuelEvents,
+    List<Map<String, dynamic>>? theftEvents,
+  }) {
+    final List<Map<String, dynamic>> refuels =
+        refuelEvents ?? data.refuelEvents;
+    final List<Map<String, dynamic>> thefts = theftEvents ?? data.theftEvents;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -1007,7 +1267,7 @@ class FuelAnalyticsScreen extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 12),
-          for (final Map<String, dynamic> refuel in data.refuelEvents) ...[
+          for (final Map<String, dynamic> refuel in refuels) ...[
             _eventTile(
               isRefuel: true,
               liters: (refuel['liters'] as num?)?.toDouble() ?? 0.0,
@@ -1016,7 +1276,7 @@ class FuelAnalyticsScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 8),
           ],
-          for (final Map<String, dynamic> theft in data.theftEvents) ...[
+          for (final Map<String, dynamic> theft in thefts) ...[
             _eventTile(
               isRefuel: false,
               liters: (theft['liters'] as num?)?.toDouble() ?? 0.0,

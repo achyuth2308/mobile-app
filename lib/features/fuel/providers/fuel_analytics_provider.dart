@@ -22,6 +22,7 @@ class FuelAnalyticsState {
     this.showNormalize = false,
     this.showSpeed = false,
     this.showEngine = false,
+    this.activeSensor = 1,
     this.reportData = const AsyncValue.loading(),
   });
 
@@ -35,6 +36,7 @@ class FuelAnalyticsState {
   final bool showNormalize;
   final bool showSpeed;
   final bool showEngine;
+  final int activeSensor; // 1 = Sensor/Tank 1, 2 = Sensor/Tank 2
   final AsyncValue<FuelReportData> reportData;
 
   FuelAnalyticsState copyWith({
@@ -48,6 +50,7 @@ class FuelAnalyticsState {
     bool? showNormalize,
     bool? showSpeed,
     bool? showEngine,
+    int? activeSensor,
     AsyncValue<FuelReportData>? reportData,
   }) {
     return FuelAnalyticsState(
@@ -61,6 +64,7 @@ class FuelAnalyticsState {
       showNormalize: showNormalize ?? this.showNormalize,
       showSpeed: showSpeed ?? this.showSpeed,
       showEngine: showEngine ?? this.showEngine,
+      activeSensor: activeSensor ?? this.activeSensor,
       reportData: reportData ?? this.reportData,
     );
   }
@@ -140,8 +144,14 @@ class FuelAnalyticsNotifier extends StateNotifier<FuelAnalyticsState> {
 
   void selectVehicle(String vehicleId) {
     if (state.selectedVehicleId == vehicleId) return;
-    state = state.copyWith(selectedVehicleId: vehicleId);
+    state = state.copyWith(selectedVehicleId: vehicleId, activeSensor: 1);
     fetchReport();
+  }
+
+  void setActiveSensor(int sensor) {
+    if (sensor != 1 && sensor != 2) return;
+    if (state.activeSensor == sensor) return;
+    state = state.copyWith(activeSensor: sensor);
   }
 
   void updateDateRangeAndInterval({

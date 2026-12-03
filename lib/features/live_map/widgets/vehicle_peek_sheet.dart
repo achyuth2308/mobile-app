@@ -1029,6 +1029,64 @@ class _VehicleStatusCardState extends ConsumerState<_VehicleStatusCard>
                           ),
                         ],
                       ),
+                      if (vehicle.hasHardwareFuelSensor || vehicle.fuelLevel != null) ...[
+                        const SizedBox(height: 6),
+                        Builder(
+                          builder: (BuildContext context) {
+                            final dynamic rawTanks = vehicle.raw['tanks'] ??
+                                (vehicle.raw['obd_data'] is Map
+                                    ? (vehicle.raw['obd_data'] as Map)['tanks']
+                                    : null);
+                            final List<String> tankParts = <String>[];
+                            if (rawTanks is Map && rawTanks.length >= 2) {
+                              final List<dynamic> keys = rawTanks.keys.toList()
+                                ..sort((a, b) => a.toString().compareTo(b.toString()));
+                              for (final dynamic k in keys) {
+                                final dynamic t = rawTanks[k];
+                                if (t is Map) {
+                                  final double? l = double.tryParse(
+                                      (t['litres'] ?? t['sensor1Litres'] ?? '').toString());
+                                  final double? cap = double.tryParse(
+                                      (t['capacity'] ?? '').toString());
+                                  if (l != null) {
+                                    final String capStr = (cap != null && cap > 0)
+                                        ? ' / ${cap.round()}'
+                                        : '';
+                                    tankParts.add('T$k: ${l.toStringAsFixed(1)}$capStr L');
+                                  }
+                                }
+                              }
+                            }
+                            final double? singleCap = double.tryParse(
+                                (vehicle.raw['tankCapacity'] ??
+                                        vehicle.raw['tank_capacity'] ??
+                                        vehicle.raw['tankSize'] ??
+                                        '')
+                                    .toString());
+                            final String fuelText = tankParts.isNotEmpty
+                                ? tankParts.join('  •  ')
+                                : 'Fuel: ${(vehicle.fuelLevel ?? 0).toStringAsFixed(1)}${(singleCap != null && singleCap > 0) ? ' / ${singleCap.round()}' : ''} L';
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Icon(Icons.local_gas_station_rounded,
+                                    size: 14, color: Color(0xFF0284C7)),
+                                const SizedBox(width: 4),
+                                Expanded(
+                                  child: Text(
+                                    fuelText,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: textCol,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                      ],
                     ],
                   ),
                 ),

@@ -530,8 +530,9 @@ class FuelService {
       final double rawF = nList[e] ?? normFuel;
       final double filtF = rList[e] ?? normFuel;
 
+      final FuelTelemetryPoint basePt = FuelTelemetryPoint.fromJson(pt);
       parsedPoints.add(
-        FuelTelemetryPoint(
+        basePt.copyWith(
           timestamp: timestamp,
           fuel: rawF,
           filteredFuel: filtF,

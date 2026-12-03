@@ -287,16 +287,7 @@ class VehicleCard extends ConsumerWidget {
                                     ),
                                     if (showFuelMetric) ...[
                                        const SizedBox(height: 6),
-                                       _MetricItem(
-                                         icon: Icons.local_gas_station_rounded,
-                                         label: vehicle.isNonSensorFuel ? 'NS Fuel' : 'Fuel',
-                                         value: vehicle.fuelLevel != null
-                                             ? '${vehicle.fuelLevel! % 1 == 0 ? vehicle.fuelLevel!.toStringAsFixed(0) : vehicle.fuelLevel!.toStringAsFixed(1)} L'
-                                             : '0 L',
-                                         labelColor: const Color(0xFF0284C7),
-                                         valueColor: const Color(0xFF1D4ED8),
-                                         onTap: () => context.push(vehicle.isNonSensorFuel ? '/vehicle/${vehicle.id}/manual-fuel-entry' : '/vehicle/${vehicle.id}/fuel-analytics'),
-                                       ),
+                                       ..._buildFuelAndRangeMetrics(context, ref, vehicle),
                                        if (vehicle.isNonSensorFuel) ...[
                                          const SizedBox(height: 6),
                                          _MetricItem(
@@ -387,16 +378,7 @@ class VehicleCard extends ConsumerWidget {
                                     ),
                                     if (showFuelMetric) ...[
                                        const SizedBox(height: 6),
-                                       _MetricItem(
-                                         icon: Icons.local_gas_station_rounded,
-                                         label: vehicle.isNonSensorFuel ? 'NS Fuel' : 'Fuel',
-                                         value: vehicle.fuelLevel != null
-                                             ? '${vehicle.fuelLevel! % 1 == 0 ? vehicle.fuelLevel!.toStringAsFixed(0) : vehicle.fuelLevel!.toStringAsFixed(1)} L'
-                                             : '0 L',
-                                         labelColor: const Color(0xFF0284C7),
-                                         valueColor: const Color(0xFF1D4ED8),
-                                         onTap: () => context.push(vehicle.isNonSensorFuel ? '/vehicle/${vehicle.id}/manual-fuel-entry' : '/vehicle/${vehicle.id}/fuel-analytics'),
-                                       ),
+                                       ..._buildFuelAndRangeMetrics(context, ref, vehicle),
                                        if (vehicle.isNonSensorFuel) ...[
                                          const SizedBox(height: 6),
                                          _MetricItem(
@@ -810,6 +792,117 @@ class _LiveStatusStripState extends State<_LiveStatusStrip> {
       ),
     );
   }
+}
+
+List<Widget> _buildFuelAndRangeMetrics(
+  BuildContext context,
+  WidgetRef ref,
+  Vehicle vehicle,
+) {
+  final VoidCallback onFuelTap = () => context.push(
+        vehicle.isNonSensorFuel
+            ? '/vehicle/${vehicle.id}/manual-fuel-entry'
+            : '/vehicle/${vehicle.id}/fuel-analytics',
+      );
+
+  final List<Widget> widgets = <Widget>[];
+  final dynamic rawTanks = vehicle.raw['tanks'] ??
+      (vehicle.raw['obd_data'] is Map
+          ? (vehicle.raw['obd_data'] as Map)['tanks']
+          : null);
+
+  bool addedMultiTank = false;
+  if (rawTanks is Map && rawTanks.length >= 2) {
+    final List<dynamic> keys = rawTanks.keys.toList()
+      ..sort((a, b) => a.toString().compareTo(b.toString()));
+    for (final dynamic k in keys) {
+      final dynamic t = rawTanks[k];
+      if (t is Map) {
+        final double? l = double.tryParse(
+            (t['litres'] ?? t['sensor1Litres'] ?? '').toString());
+        final double? cap = double.tryParse((t['capacity'] ?? '').toString());
+        if (l != null) {
+          addedMultiTank = true;
+          final String capStr =
+              (cap != null && cap > 0) ? ' / ${cap.round()}' : '';
+          if (widgets.isNotEmpty) widgets.add(const SizedBox(height: 6));
+          widgets.add(
+            _MetricItem(
+              icon: Icons.local_gas_station_rounded,
+              label: 'Tank $k',
+              value: '${l.toStringAsFixed(1)}$capStr L',
+              labelColor: const Color(0xFF0284C7),
+              valueColor: const Color(0xFF1D4ED8),
+              onTap: onFuelTap,
+            ),
+          );
+        }
+      }
+    }
+  }
+
+  if (!addedMultiTank) {
+    final dynamic meta = vehicle.raw['metadata'];
+    final double? singleCap = double.tryParse(
+      (vehicle.raw['tankCapacity'] ??
+              vehicle.raw['tank_capacity'] ??
+              vehicle.raw['tankSize'] ??
+              (meta is Map ? (meta['tankSize'] ?? meta['tankCapacity']) : null) ??
+              '')
+          .toString(),
+    );
+    final double fuelVal = vehicle.fuelLevel ?? 0.0;
+    final String fuelStr =
+        fuelVal % 1 == 0 ? fuelVal.toStringAsFixed(0) : fuelVal.toStringAsFixed(1);
+    final String capStr =
+        (singleCap != null && singleCap > 0) ? ' / ${singleCap.round()}' : '';
+    widgets.add(
+      _MetricItem(
+        icon: Icons.local_gas_station_rounded,
+        label: vehicle.isNonSensorFuel ? 'NS Fuel' : 'Fuel',
+        value: '$fuelStr$capStr L',
+        labelColor: const Color(0xFF0284C7),
+        valueColor: const Color(0xFF1D4ED8),
+        onTap: onFuelTap,
+      ),
+    );
+  }
+
+  // Estimated Range & Mileage (works for both hardware sensor & non-sensor vehicles)
+  final dynamic meta = vehicle.raw['metadata'];
+  final dynamic fuelCfg = meta is Map ? meta['fuelConfig'] : null;
+  double? kmpl = double.tryParse(
+    (vehicle.raw['mileage'] ??
+            (meta is Map ? meta['mileage'] : null) ??
+            (fuelCfg is Map ? fuelCfg['mileage'] : null) ??
+            '')
+        .toString(),
+  );
+  if ((kmpl == null || kmpl <= 0) &&
+      vehicle.effectiveFuelUsed != null &&
+      vehicle.effectiveFuelUsed! > 0 &&
+      (vehicle.todayDistanceKm ?? 0) > 0) {
+    kmpl = vehicle.todayDistanceKm! / vehicle.effectiveFuelUsed!;
+  }
+  if (kmpl != null &&
+      kmpl > 0 &&
+      vehicle.fuelLevel != null &&
+      vehicle.fuelLevel! > 0) {
+    final int estRangeKm = (vehicle.fuelLevel! * kmpl).round();
+    widgets.add(const SizedBox(height: 6));
+    widgets.add(
+      _MetricItem(
+        icon: Icons.ev_station_rounded,
+        label: 'Est. Range',
+        value: '~$estRangeKm km (${kmpl.toStringAsFixed(1)} km/L)',
+        labelColor: const Color(0xFF0D9488),
+        valueColor: const Color(0xFF0F766E),
+        onTap: onFuelTap,
+      ),
+    );
+  }
+
+  return widgets;
 }
 
 class _MetricItem extends StatelessWidget {

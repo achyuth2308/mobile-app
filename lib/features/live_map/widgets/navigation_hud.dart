@@ -211,7 +211,27 @@ class _FuelLevelWidget extends StatelessWidget {
         vehicle.fuelLevel! > 0 &&
         vehicle.fuelLevel! <= 1500;
     final double fuel = hasFuel ? vehicle.fuelLevel! : 0.0;
-    
+
+    final dynamic rawTanks = vehicle.raw['tanks'] ??
+        (vehicle.raw['obd_data'] is Map
+            ? (vehicle.raw['obd_data'] as Map)['tanks']
+            : null);
+    String? dualTankText;
+    if (rawTanks is Map) {
+      final dynamic t1 = rawTanks['1'] ?? rawTanks[1];
+      final dynamic t2 = rawTanks['2'] ?? rawTanks[2];
+      if (t1 is Map && t2 is Map) {
+        final double? l1 = double.tryParse(
+            (t1['litres'] ?? t1['sensor1Litres'] ?? '').toString());
+        final double? l2 = double.tryParse(
+            (t2['litres'] ?? t2['sensor1Litres'] ?? '').toString());
+        if (l1 != null && l2 != null) {
+          dualTankText =
+              'T1: ${l1.toStringAsFixed(1)}L | T2: ${l2.toStringAsFixed(1)}L';
+        }
+      }
+    }
+
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -222,9 +242,10 @@ class _FuelLevelWidget extends StatelessWidget {
         ),
         const SizedBox(width: 6),
         Text(
-          hasFuel
-              ? '${fuel % 1 == 0 ? fuel.toInt() : fuel.toStringAsFixed(1)} L'
-              : 'N/A',
+          dualTankText ??
+              (hasFuel
+                  ? '${fuel % 1 == 0 ? fuel.toInt() : fuel.toStringAsFixed(1)} L'
+                  : 'N/A'),
           style: const TextStyle(
             color: Colors.white,
             fontSize: 13,

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 import '../../../data/models/json_utils.dart';
 
@@ -14,6 +15,9 @@ class FuelTelemetryPoint {
     required this.latitude,
     required this.longitude,
     this.address,
+    this.tanks,
+    this.sensor1Fuel,
+    this.sensor2Fuel,
     this.raw = const <String, dynamic>{},
   }) : normalizedFuel = normalizedFuel ?? filteredFuel;
 
@@ -27,6 +31,9 @@ class FuelTelemetryPoint {
   final double latitude;
   final double longitude;
   final String? address;
+  final Map<String, dynamic>? tanks;
+  final double? sensor1Fuel;
+  final double? sensor2Fuel;
   final Map<String, dynamic> raw;
 
   /// The official settled/filtered value shown to the customer
@@ -34,6 +41,12 @@ class FuelTelemetryPoint {
     if (filteredFuel > 0) return filteredFuel;
     if (normalizedFuel > 0) return normalizedFuel;
     return fuel;
+  }
+
+  /// Fuel value for a specific sensor/tank (1 or 2), falling back to [displayFuel] for sensor 1.
+  double fuelForSensor(int sensorIndex) {
+    if (sensorIndex == 2) return sensor2Fuel ?? 0.0;
+    return sensor1Fuel ?? displayFuel;
   }
 
   factory FuelTelemetryPoint.fromJson(
@@ -228,6 +241,50 @@ class FuelTelemetryPoint {
         ? normVal
         : resolvedFiltered;
 
+    // 8. Dual-tank / Dual-sensor extraction from `tanks` (or `obd_data.tanks`)
+    Map<String, dynamic>? resolvedTanks;
+    dynamic rawObd = json['obd_data'] ?? json['obdData'];
+    if (rawObd is String && rawObd.trim().startsWith('{')) {
+      try {
+        rawObd = jsonDecode(rawObd);
+      } catch (_) {}
+    }
+    dynamic rawTanks = json['tanks'] ??
+        (rawObd is Map ? rawObd['tanks'] : null);
+    if (rawTanks is String && rawTanks.trim().startsWith('{')) {
+      try {
+        rawTanks = jsonDecode(rawTanks);
+      } catch (_) {}
+    }
+    if (rawTanks is Map) {
+      resolvedTanks = Map<String, dynamic>.from(rawTanks);
+    }
+
+    double? s1Fuel;
+    double? s2Fuel;
+    double? _parseTankNum(dynamic v) =>
+        v == null ? null : double.tryParse(v.toString());
+
+    if (resolvedTanks != null) {
+      final dynamic t1Raw = resolvedTanks['1'] ?? resolvedTanks[1];
+      final dynamic t2Raw = resolvedTanks['2'] ?? resolvedTanks[2];
+      final Map<String, dynamic>? t1 =
+          t1Raw is Map ? Map<String, dynamic>.from(t1Raw) : null;
+      final Map<String, dynamic>? t2 =
+          t2Raw is Map ? Map<String, dynamic>.from(t2Raw) : null;
+
+      if (t2 != null) {
+        // Multi-tank (Tank 1 + Tank 2)
+        s1Fuel = _parseTankNum(t1?['litres'] ?? t1?['sensor1Litres']);
+        s2Fuel = _parseTankNum(t2['litres'] ?? t2['sensor1Litres']);
+      } else if (t1 != null) {
+        // Single tank with 1 or 2 sensors
+        s1Fuel = _parseTankNum(t1['sensor1Litres'] ?? t1['litres']);
+        s2Fuel = _parseTankNum(t1['sensor2Litres']);
+      }
+    }
+    s2Fuel ??= asDoubleOrNull(json, <String>['fuel2', 'fuel_2', 'ble_fuel_2', 'lls2']);
+
     return FuelTelemetryPoint(
       timestamp: time,
       fuel: resolvedFuel,
@@ -239,6 +296,9 @@ class FuelTelemetryPoint {
       latitude: lat,
       longitude: lng,
       address: addr,
+      tanks: resolvedTanks,
+      sensor1Fuel: s1Fuel,
+      sensor2Fuel: s2Fuel,
       raw: json,
     );
   }
@@ -254,6 +314,9 @@ class FuelTelemetryPoint {
     double? latitude,
     double? longitude,
     String? address,
+    Map<String, dynamic>? tanks,
+    double? sensor1Fuel,
+    double? sensor2Fuel,
     Map<String, dynamic>? raw,
   }) {
     return FuelTelemetryPoint(
@@ -267,6 +330,9 @@ class FuelTelemetryPoint {
       latitude: latitude ?? this.latitude,
       longitude: longitude ?? this.longitude,
       address: address ?? this.address,
+      tanks: tanks ?? this.tanks,
+      sensor1Fuel: sensor1Fuel ?? this.sensor1Fuel,
+      sensor2Fuel: sensor2Fuel ?? this.sensor2Fuel,
       raw: raw ?? this.raw,
     );
   }
@@ -386,9 +452,9 @@ class FuelReportSummary {
     final double dist = backendDistance ??
         (eOdo >= sOdo && sOdo > 0 ? (eOdo - sOdo) : 0.0);
 
-    // If backend gave consumption, use it directly (e.g. 7.2 L). Otherwise fallback to start - end
+    // If backend gave consumption, use it directly (e.g. 7.2 L). Otherwise compute start + fill - end - theft
     final double consumed = backendConsumed ??
-        max(0.0, (sFuel > eFuel ? (sFuel - eFuel + calculatedFill - calculatedTheft) : 0.0));
+        max(0.0, sFuel + calculatedFill - eFuel - calculatedTheft);
 
     final double pct = tankSize > 0
         ? ((eFuel / tankSize) * 100.0).clamp(0.0, 100.0)
