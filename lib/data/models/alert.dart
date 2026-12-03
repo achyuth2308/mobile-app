@@ -288,7 +288,8 @@ class FleetAlert extends Equatable {
       title: asString(json, <String>['title', 'name', 'heading', 'alert_title', 'alertTitle'],
           fallback: titleFor(rawType)),
       message: asString(json, <String>['message', 'description', 'body', 'text', 'alert_message', 'alertMessage', 'alertText', 'alert_text'],
-          fallback: titleFor(rawType)),
+          fallback: titleFor(rawType))
+          .replaceAll(RegExp(r'\s*\(threshold:[^)]*\)', caseSensitive: false), ''),
       vehicleId: asStringOrNull(json, <String>['vehicleId', 'vehicle_id']) ??
           asStringOrNull(veh, <String>['_id', 'id']) ??
           asStringOrNull(meta, <String>['vehicleId', 'vehicle_id']),
@@ -373,7 +374,8 @@ class FleetAlert extends Equatable {
         'stopped' => 'Vehicle Stopped',
         'parking' => 'Parking Alert',
         'theft' || 'theft_alarm' || 'safety_park' || 'fuel_theft' => 'Vehicle Theft Alarm',
-        'fuel_refill' || 'fuel_refill_final' => 'Fuel Refill Confirmed',
+        'fuel_refill' => 'Fuel Refill (Unconfirmed)',
+        'fuel_refill_final' => 'Fuel Refill Confirmed',
         _ => 'Fleet Alert',
       };
 
