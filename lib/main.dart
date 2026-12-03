@@ -252,7 +252,23 @@ class _FuelTracksAppState extends ConsumerState<FuelTracksApp> {
     }
     final String route = routeForNotification(data);
     try {
-      ref.read(routerProvider).go(route);
+      final GoRouter router = ref.read(routerProvider);
+      final String currentPath =
+          router.routerDelegate.currentConfiguration.uri.path;
+      final bool canPushOnExisting = ref.read(authProvider).isAuthenticated &&
+          currentPath != '/splash' &&
+          currentPath != '/login';
+      if (canPushOnExisting) {
+        if (currentPath == '/alerts' ||
+            currentPath == '/renewals' ||
+            currentPath == '/routes') {
+          router.pushReplacement(route);
+        } else {
+          router.push(route);
+        }
+      } else {
+        router.go(route);
+      }
     } catch (e) {
       debugPrint('[main] notification deep link failed: $e');
     }

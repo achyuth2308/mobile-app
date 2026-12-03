@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/config/backend_capabilities.dart';
@@ -33,12 +34,14 @@ class AlertsScreen extends ConsumerStatefulWidget {
     this.alertId,
     this.typeFilter,
     this.groupId,
+    this.showBackButton = false,
   });
 
   final String? vehicleId;
   final String? alertId;
   final String? typeFilter;
   final String? groupId;
+  final bool showBackButton;
 
   @override
   ConsumerState<AlertsScreen> createState() => _AlertsScreenState();
@@ -475,6 +478,14 @@ class _AlertsScreenState extends ConsumerState<AlertsScreen> {
     }
   }
 
+  void _handleBack(BuildContext context) {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/dashboard');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
@@ -522,7 +533,7 @@ class _AlertsScreenState extends ConsumerState<AlertsScreen> {
       orElse: () => (null, 'All'),
     ).$2;
 
-    return Scaffold(
+    final Scaffold scaffold = Scaffold(
       body: SafeArea(
         bottom: false,
         child: Column(
@@ -532,12 +543,14 @@ class _AlertsScreenState extends ConsumerState<AlertsScreen> {
               padding: const EdgeInsets.fromLTRB(Gap.lg, Gap.md, Gap.lg, Gap.sm),
               child: Row(
                 children: <Widget>[
-                  if (widget.vehicleId == null && Navigator.of(context).canPop()) ...<Widget>[
+                  if (widget.showBackButton ||
+                      (widget.vehicleId == null && context.canPop())) ...<Widget>[
                     IconButton(
+                      tooltip: 'Back',
                       icon: const Icon(Icons.arrow_back_rounded),
                       padding: EdgeInsets.zero,
                       constraints: const BoxConstraints(),
-                      onPressed: () => Navigator.of(context).pop(),
+                      onPressed: () => _handleBack(context),
                     ),
                     const SizedBox(width: Gap.md),
                   ],
@@ -858,6 +871,16 @@ class _AlertsScreenState extends ConsumerState<AlertsScreen> {
           ],
         ),
       ),
+    );
+    if (!widget.showBackButton) return scaffold;
+    return PopScope(
+      canPop: context.canPop(),
+      onPopInvokedWithResult: (bool didPop, dynamic result) {
+        if (!didPop) {
+          _handleBack(context);
+        }
+      },
+      child: scaffold,
     );
   }
 

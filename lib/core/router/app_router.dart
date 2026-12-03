@@ -323,6 +323,7 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
           alertId: s.uri.queryParameters['alertId'],
           typeFilter: s.uri.queryParameters['type'],
           groupId: s.uri.queryParameters['groupId'],
+          showBackButton: true,
         ),
       ),
       GoRoute(
