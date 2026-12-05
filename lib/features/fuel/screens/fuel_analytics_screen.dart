@@ -772,7 +772,7 @@ class FuelAnalyticsScreen extends ConsumerWidget {
                         iconColor: activeSummary.theftDrain > 0
                             ? const Color(0xFFDC2626)
                             : const Color(0xFF64748B),
-                        label: 'Theft / Drain',
+                        label: 'Theft Quantity',
                         value: activeSummary.theftDrain > 0
                             ? '-${activeSummary.theftDrain.toStringAsFixed(1)} L'
                             : '0.0 L',
@@ -787,6 +787,40 @@ class FuelAnalyticsScreen extends ConsumerWidget {
                         label: 'Fuel Consumed',
                         value:
                             '${activeSummary.totalFuelConsumed.toStringAsFixed(1)} L',
+                      ),
+                      const SizedBox(height: 14),
+                      Builder(
+                        builder: (BuildContext context) {
+                          final bool isMachine = _isMachineAsset(currentVehicle);
+                          final double engineHours =
+                              activeSummary.movingHours + activeSummary.idleHours;
+                          final double lphVal =
+                              (activeSummary.totalFuelConsumed > 0 &&
+                                      engineHours > 0)
+                                  ? (activeSummary.totalFuelConsumed /
+                                      engineHours)
+                                  : 0.0;
+                          final double kmplVal = activeSummary.mileageKmpl;
+
+                          return _summaryRow(
+                            icon: isMachine
+                                ? Icons.local_fire_department_rounded
+                                : Icons.speed_rounded,
+                            iconColor: isMachine
+                                ? const Color(0xFFEA580C)
+                                : const Color(0xFF0284C7),
+                            label: isMachine
+                                ? 'Burn Rate (LPH)'
+                                : 'Mileage (KMPL)',
+                            value: isMachine
+                                ? (lphVal > 0
+                                    ? '${lphVal.toStringAsFixed(2)} L/hr'
+                                    : '—')
+                                : (kmplVal > 0
+                                    ? '${kmplVal.toStringAsFixed(2)} km/L'
+                                    : '—'),
+                          );
+                        },
                       ),
                     ],
                   ),
@@ -868,6 +902,42 @@ class FuelAnalyticsScreen extends ConsumerWidget {
         },
       ),
     );
+  }
+
+  static bool _isMachineAsset(Vehicle? vehicle) {
+    if (vehicle == null) return false;
+    if (vehicle.isGenerator) return true;
+    const Set<String> machineTypes = <String>{
+      'hitachi',
+      'jcb',
+      'crane',
+      'borewell',
+      'generator',
+      'tractor',
+    };
+    if (machineTypes.contains(vehicle.displayType)) return true;
+
+    final dynamic meta = vehicle.raw['metadata'];
+    final String combined = <String>[
+      vehicle.type,
+      if (meta is Map) ...<String>[
+        (meta['modeOfVehicle'] ?? '').toString(),
+        (meta['vehicleCategory'] ?? '').toString(),
+        (meta['vehicleTypeSelect'] ?? '').toString(),
+      ],
+    ].join(' ').toLowerCase();
+
+    return combined.contains('generator') ||
+        combined.contains('genset') ||
+        combined.contains('machin') ||
+        combined.contains('excavator') ||
+        combined.contains('poclain') ||
+        combined.contains('hitachi') ||
+        combined.contains('jcb') ||
+        combined.contains('crane') ||
+        combined.contains('loader') ||
+        combined.contains('rig') ||
+        combined.contains('stationary');
   }
 
   Widget _summaryRow({
