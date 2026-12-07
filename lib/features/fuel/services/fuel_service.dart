@@ -495,8 +495,10 @@ class FuelService {
 
     for (int e = 0; e < rawList.length; e++) {
       final Map<String, dynamic> pt = rawList[e];
-      final double spd = asDouble(pt, <String>['speed']);
-      final bool ign = asBool(pt, <String>['ignition', 'acc']);
+      final FuelTelemetryPoint basePt = FuelTelemetryPoint.fromJson(pt);
+      final double rawSpd = asDouble(pt, <String>['speed']);
+      final double spd = rawSpd > 0 ? rawSpd : basePt.speed;
+      final bool ign = asBool(pt, <String>['ignition', 'acc']) || basePt.ignition;
       final DateTime timestamp = asDate(pt, <String>['device_time', 'time', 'timestamp']) ?? DateTime.now();
 
       if (e > 0) {
@@ -511,13 +513,18 @@ class FuelService {
           }
         }
 
+        final double prevSpd = asDouble(rawList[e - 1], <String>['speed']);
+        final bool prevIgn = asBool(rawList[e - 1], <String>['ignition', 'acc']);
         final double lat1 = asDouble(rawList[e - 1], <String>['latitude', 'lat']);
         final double lng1 = asDouble(rawList[e - 1], <String>['longitude', 'lng', 'lon']);
         final double lat2 = asDouble(pt, <String>['latitude', 'lat']);
         final double lng2 = asDouble(pt, <String>['longitude', 'lng', 'lon']);
         if (lat1 != 0 && lng1 != 0 && lat2 != 0 && lng2 != 0) {
           final double d = haversine(lat1, lng1, lat2, lng2);
-          if (d > 0.005 && d < 10.0) {
+          // Match backend canon: require motion/ignition evidence and >10m to prevent parked GPS drift
+          if ((spd > 2 || ign || prevSpd > 2 || prevIgn) &&
+              d > 0.010 &&
+              d < 10.0) {
             xDist += d;
           }
         }
@@ -530,7 +537,6 @@ class FuelService {
       final double rawF = nList[e] ?? normFuel;
       final double filtF = rList[e] ?? normFuel;
 
-      final FuelTelemetryPoint basePt = FuelTelemetryPoint.fromJson(pt);
       parsedPoints.add(
         basePt.copyWith(
           timestamp: timestamp,
@@ -574,6 +580,15 @@ class FuelService {
         ? 'ON (Moving)'
         : (lastIgn ? 'ON (Idle)' : 'OFF');
 
+    double startOdoKm = parsedPoints.isNotEmpty ? parsedPoints.first.odo : 0.0;
+    double endOdoKm = parsedPoints.isNotEmpty ? parsedPoints.last.odo : 0.0;
+    if (startOdoKm > 10000000) startOdoKm = startOdoKm / 1000.0;
+    if (endOdoKm > 10000000) endOdoKm = endOdoKm / 1000.0;
+    // gps_points.odometer stores integer km; reflect sub-km trip progress when integer hasn't rolled over
+    if (parsedPoints.isNotEmpty && endOdoKm <= startOdoKm && distKm > 0) {
+      endOdoKm = ((startOdoKm + distKm) * 10).round() / 10.0;
+    }
+
     final FuelReportSummary summary = FuelReportSummary(
       startDate: start,
       endDate: end,
@@ -586,8 +601,8 @@ class FuelService {
       refuelCount: refuels.length,
       drainCount: thefts.length,
       kmpl: kmpl,
-      startOdo: parsedPoints.isNotEmpty ? parsedPoints.first.odo : 0.0,
-      endOdo: parsedPoints.isNotEmpty ? parsedPoints.last.odo : 0.0,
+      startOdo: startOdoKm,
+      endOdo: endOdoKm,
       movingHours: (movingMin / 60.0 * 10).round() / 10.0,
       idleHours: (idleMin / 60.0 * 10).round() / 10.0,
       maxSpeed: maxSpd.roundToDouble(),

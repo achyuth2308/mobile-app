@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../providers/core_providers.dart';
 import '../../providers/fleet_provider.dart';
+import '../../shared/widgets/logout_helper.dart';
 
 /// Root shell: owns the bottom navigation and starts the real-time session
 /// once, for the whole authenticated experience.
@@ -95,26 +96,30 @@ class _AppShellState extends ConsumerState<AppShell> {
       child: Scaffold(
         extendBody: false,
         body: widget.navigationShell,
-        bottomNavigationBar: _ModernBottomNavBar(
+        bottomNavigationBar: ModernBottomNavBar(
           currentIndex: widget.navigationShell.currentIndex,
           onTap: (int index) => widget.navigationShell.goBranch(
             index,
             initialLocation: index == widget.navigationShell.currentIndex,
           ),
+          onSignOut: () => confirmAndLogout(context, ref),
         ),
       ),
     );
   }
 }
 
-class _ModernBottomNavBar extends StatelessWidget {
-  const _ModernBottomNavBar({
+class ModernBottomNavBar extends StatelessWidget {
+  const ModernBottomNavBar({
     required this.currentIndex,
     required this.onTap,
+    required this.onSignOut,
+    super.key,
   });
 
   final int currentIndex;
   final ValueChanged<int> onTap;
+  final VoidCallback onSignOut;
 
   @override
   Widget build(BuildContext context) {
@@ -122,8 +127,7 @@ class _ModernBottomNavBar extends StatelessWidget {
     final bool isDark = theme.brightness == Brightness.dark;
     final Color inactiveTextColor =
         isDark ? Colors.white70 : const Color(0xFF64748B);
-    final Color bgColor =
-        isDark ? const Color(0xFF0F172A) : Colors.white;
+    final Color bgColor = isDark ? const Color(0xFF0F172A) : Colors.white;
     final Color borderColor =
         isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0);
 
@@ -152,6 +156,12 @@ class _ModernBottomNavBar extends StatelessWidget {
         inactiveIcon: Icons.person_outline_rounded,
         color: Color(0xFFC2410C), // Dark Orange
       ),
+      _NavItemData(
+        label: 'Sign Out',
+        activeIcon: Icons.logout_rounded,
+        inactiveIcon: Icons.logout_rounded,
+        color: Color(0xFFDC2626), // Red
+      ),
     ];
 
     return Container(
@@ -165,7 +175,8 @@ class _ModernBottomNavBar extends StatelessWidget {
         ),
         boxShadow: <BoxShadow>[
           BoxShadow(
-            color: const Color(0xFF0F172A).withValues(alpha: isDark ? 0.3 : 0.05),
+            color:
+                const Color(0xFF0F172A).withValues(alpha: isDark ? 0.3 : 0.05),
             blurRadius: 20,
             offset: const Offset(0, -4),
           ),
@@ -178,7 +189,8 @@ class _ModernBottomNavBar extends StatelessWidget {
           child: Row(
             children: List<Widget>.generate(items.length, (int index) {
               final _NavItemData item = items[index];
-              final bool isSelected = index == currentIndex;
+              final bool isSignOut = index == items.length - 1;
+              final bool isSelected = !isSignOut && index == currentIndex;
 
               return Expanded(
                 child: Material(
@@ -186,7 +198,11 @@ class _ModernBottomNavBar extends StatelessWidget {
                   child: InkWell(
                     onTap: () {
                       unawaited(HapticFeedback.lightImpact());
-                      onTap(index);
+                      if (isSignOut) {
+                        onSignOut();
+                      } else {
+                        onTap(index);
+                      }
                     },
                     splashFactory: NoSplash.splashFactory,
                     highlightColor: Colors.transparent,
@@ -194,7 +210,7 @@ class _ModernBottomNavBar extends StatelessWidget {
                     child: Center(
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 4,
+                          horizontal: 2,
                           vertical: 4,
                         ),
                         child: Column(
@@ -210,30 +226,38 @@ class _ModernBottomNavBar extends StatelessWidget {
                                 isSelected
                                     ? item.activeIcon
                                     : item.inactiveIcon,
-                                size: 24,
+                                size: 22,
                                 color: isSelected
                                     ? item.color
-                                    : item.color.withValues(alpha: isDark ? 0.60 : 0.70),
+                                    : item.color.withValues(alpha: isDark ? 0.65 : 0.75),
                               ),
                             ),
                             const SizedBox(height: 2),
-                            // Animated font-weight and color transition
-                            AnimatedDefaultTextStyle(
-                              duration: const Duration(milliseconds: 200),
-                              curve: Curves.easeOut,
-                              style: TextStyle(
-                                fontSize: isSelected ? 11.5 : 11.0,
-                                fontWeight: isSelected
-                                    ? FontWeight.w800
-                                    : FontWeight.w600,
-                                letterSpacing: isSelected ? -0.2 : -0.1,
-                                color: isSelected ? item.color : inactiveTextColor,
-                                height: 1.1,
-                              ),
-                              child: Text(
-                                item.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                            // Responsive label sized to fit all 5 tabs cleanly without "..."
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: AnimatedDefaultTextStyle(
+                                duration: const Duration(milliseconds: 200),
+                                curve: Curves.easeOut,
+                                style: TextStyle(
+                                  fontSize: isSelected ? 11.0 : 10.5,
+                                  fontWeight: isSelected
+                                      ? FontWeight.w800
+                                      : FontWeight.w600,
+                                  letterSpacing: isSelected ? -0.2 : -0.1,
+                                  color: isSelected
+                                      ? item.color
+                                      : (isSignOut
+                                          ? item.color.withValues(
+                                              alpha: isDark ? 0.85 : 0.90)
+                                          : inactiveTextColor),
+                                  height: 1.1,
+                                ),
+                                child: Text(
+                                  item.label,
+                                  maxLines: 1,
+                                  softWrap: false,
+                                ),
                               ),
                             ),
                             const SizedBox(height: 3),
@@ -251,7 +275,8 @@ class _ModernBottomNavBar extends StatelessWidget {
                                 boxShadow: isSelected
                                     ? <BoxShadow>[
                                         BoxShadow(
-                                          color: item.color.withValues(alpha: 0.4),
+                                          color:
+                                              item.color.withValues(alpha: 0.4),
                                           blurRadius: 4,
                                           offset: const Offset(0, 1),
                                         ),

@@ -70,34 +70,36 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               titleSpacing: Gap.md,
               title: Row(
                 children: [
-                  IconButton(
-                    tooltip: 'Back to Groups',
-                    icon: const Icon(Icons.arrow_back_rounded, size: 22),
-                    style: IconButton.styleFrom(
-                      backgroundColor: isDark
-                          ? const Color(0xFF1E293B)
-                          : Colors.white,
-                      foregroundColor:
-                          isDark ? Colors.white : const Color(0xFF0F172A),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        side: BorderSide(
-                          color: isDark
-                              ? const Color(0xFF334155)
-                              : const Color(0xFFF1F5F9),
-                          width: 0.8,
+                  if (groups.length > 1) ...[
+                    IconButton(
+                      tooltip: 'Back to Groups',
+                      icon: const Icon(Icons.arrow_back_rounded, size: 22),
+                      style: IconButton.styleFrom(
+                        backgroundColor: isDark
+                            ? const Color(0xFF1E293B)
+                            : Colors.white,
+                        foregroundColor:
+                            isDark ? Colors.white : const Color(0xFF0F172A),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          side: BorderSide(
+                            color: isDark
+                                ? const Color(0xFF334155)
+                                : const Color(0xFFF1F5F9),
+                            width: 0.8,
+                          ),
                         ),
                       ),
+                      onPressed: () {
+                        if (context.canPop()) {
+                          context.pop();
+                        } else {
+                          context.go('/select-group');
+                        }
+                      },
                     ),
-                    onPressed: () {
-                      if (context.canPop()) {
-                        context.pop();
-                      } else {
-                        context.go('/select-group');
-                      }
-                    },
-                  ),
-                  const SizedBox(width: 10),
+                    const SizedBox(width: 10),
+                  ],
                   Expanded(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -205,6 +207,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     const OfflineNotice(),
+                    if (groups.length <= 1 && fleet.vehicles.isNotEmpty)
+                      const Padding(
+                        padding: EdgeInsets.only(top: Gap.xs, bottom: Gap.xs),
+                        child: FleetOverviewCard(),
+                      ),
                     // ── Search Bar directly under header ─────────────────
                     Container(
                       margin: const EdgeInsets.only(top: Gap.xs, bottom: Gap.xs),
@@ -296,7 +303,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     const EdgeInsets.fromLTRB(Gap.lg, Gap.sm, Gap.lg, Gap.xs),
                 child: Row(
                   children: <Widget>[
-                    Text('Vehicles', style: theme.textTheme.titleLarge),
+                    Flexible(
+                      child: Text(
+                        selectedGroup != null ? selectedGroup.name : 'Vehicles',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleLarge,
+                      ),
+                    ),
                     const SizedBox(width: Gap.sm),
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -310,6 +324,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         style: theme.textTheme.labelSmall,
                       ),
                     ),
+                    const SizedBox(width: Gap.sm),
                     const Spacer(),
                     if (_search.text.isNotEmpty)
                       TextButton.icon(

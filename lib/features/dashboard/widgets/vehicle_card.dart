@@ -41,460 +41,555 @@ class VehicleCard extends ConsumerWidget {
     final ThemeData theme = Theme.of(context);
     final bool isDark = theme.brightness == Brightness.dark;
     final Color statusColor = AppColors.forStatus(vehicle.status.key);
-    final bool use2Columns = MediaQuery.sizeOf(context).width < 365;
-
     final bool showFuelMetric = vehicle.hasHardwareFuelSensor
         ? vehicle.hasFuel
         : (vehicle.isNonSensorFuel &&
             (vehicle.hasInitialFuelSetup ||
                 (vehicle.fuelLevel != null && vehicle.fuelLevel! > 0)));
 
-    final String cleanName = () {
+    // Split into logical header tokens so single words (e.g. MARUTHIGAS)
+    // fit without mid-word breaks and plate number remains visible below.
+    final List<String> nameLines = () {
       final String raw = vehicle.displayName.trim();
-      if (raw.contains('_')) {
-        return raw.replaceFirst('_', '\n').replaceAll('_', ' ').toUpperCase();
+      final int underscoreIdx = raw.indexOf('_');
+      if (underscoreIdx > 0 && underscoreIdx < raw.length - 1) {
+        return <String>[
+          raw.substring(0, underscoreIdx).trim().toUpperCase(),
+          raw.substring(underscoreIdx + 1).replaceAll('_', ' ').trim().toUpperCase(),
+        ];
       }
-      final List<String> parts = raw.split(RegExp(r'\s+'));
+      final List<String> parts = raw.replaceAll('_', ' ').split(RegExp(r'\s+'));
       if (parts.length >= 2) {
-        return '${parts.first}\n${parts.sublist(1).join(' ')}'.toUpperCase();
+        return <String>[
+          parts.first.toUpperCase(),
+          parts.sublist(1).join(' ').toUpperCase(),
+        ];
       }
-      return raw.toUpperCase();
+      return <String>[raw.toUpperCase()];
     }();
 
-    final Widget content = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+    final Widget content = LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final double cardWidth = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final double textScale =
+            MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.4);
+        final double effectiveWidth = cardWidth / textScale;
+        final bool isNarrow = cardWidth < 340;
+        // Use 2 metric columns on all standard portrait phones (<430px effective width)
+        // and 3 columns only on wider tablets/landscape viewports.
+        final bool use2Columns = effectiveWidth < 430;
+        final double leftColWidth =
+            (cardWidth * (isNarrow ? 0.28 : 0.28)).clamp(94.0, 128.0);
+
+        return Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: isNarrow ? 8.0 : 10.0,
+            vertical: 8.0,
+          ),
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // LEFT COLUMN: Image & Name
-              SizedBox(
-                width: 102,
-                child: Column(
-                  children: [
-                    Image.asset(
-                      vehicle.statusAssetPath,
-                      height: 42,
-                      fit: BoxFit.contain,
-                      errorBuilder: (context, error, stackTrace) => Image.asset(
-                        'assets/images/vehicles/${vehicle.displayType}.png',
-                        height: 42,
-                        fit: BoxFit.contain,
-                        errorBuilder: (context, error, stackTrace) => Icon(
-                          VehicleIcons.forType(vehicle.displayType),
-                          size: 34,
-                          color: statusColor,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // LEFT COLUMN: Image & Name
+                  SizedBox(
+                    width: leftColWidth,
+                    child: Column(
+                      children: [
+                        Image.asset(
+                          vehicle.statusAssetPath,
+                          height: isNarrow ? 38 : 42,
+                          fit: BoxFit.contain,
+                          errorBuilder: (context, error, stackTrace) =>
+                              Image.asset(
+                            'assets/images/vehicles/${vehicle.displayType}.png',
+                            height: isNarrow ? 38 : 42,
+                            fit: BoxFit.contain,
+                            errorBuilder: (context, error, stackTrace) => Icon(
+                              VehicleIcons.forType(vehicle.displayType),
+                              size: 34,
+                              color: statusColor,
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    InkWell(
-                      onTap: () => _showEditVehicleDialog(
-                        context,
-                        ref,
-                        vehicle,
-                        focusOdometer: false,
-                      ),
-                      borderRadius: BorderRadius.circular(6),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 2, vertical: 1),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Flexible(
-                              child: Text(
-                                cleanName,
-                                textAlign: TextAlign.center,
-                                maxLines: 2,
-                                style: TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w800,
-                                  height: 1.15,
-                                  letterSpacing: 0.2,
+                        const SizedBox(height: 3),
+                        InkWell(
+                          onTap: () => _showEditVehicleDialog(
+                            context,
+                            ref,
+                            vehicle,
+                            focusOdometer: false,
+                          ),
+                          borderRadius: BorderRadius.circular(6),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 2, vertical: 1),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Flexible(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: Alignment.center,
+                                        child: Text(
+                                          nameLines.first,
+                                          maxLines: 1,
+                                          softWrap: false,
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w800,
+                                            height: 1.15,
+                                            letterSpacing: 0.15,
+                                            color: isDark
+                                                ? Colors.white
+                                                : const Color(0xFF1E293B),
+                                          ),
+                                        ),
+                                      ),
+                                      if (nameLines.length > 1 &&
+                                          nameLines[1].isNotEmpty)
+                                        FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          alignment: Alignment.center,
+                                          child: Text(
+                                            nameLines[1],
+                                            maxLines: 1,
+                                            softWrap: false,
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                              fontSize: 10.0,
+                                              fontWeight: FontWeight.w700,
+                                              height: 1.15,
+                                              letterSpacing: 0.1,
+                                              color: isDark
+                                                  ? Colors.white70
+                                                  : const Color(0xFF334155),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 3),
+                                Icon(
+                                  Icons.edit_rounded,
+                                  size: 11,
                                   color: isDark
-                                      ? Colors.white
-                                      : const Color(0xFF1E293B),
+                                      ? const Color(0xFF94A3B8)
+                                      : const Color(0xFF64748B),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 2.5),
+                          decoration: BoxDecoration(
+                            color: statusColor.withOpacity(
+                              isDark ? 0.20 : 0.12,
+                            ),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: statusColor.withOpacity(
+                                isDark ? 0.45 : 0.28,
+                              ),
+                              width: 1.0,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  color: statusColor,
+                                  shape: BoxShape.circle,
                                 ),
                               ),
-                            ),
-                            const SizedBox(width: 3),
-                            Icon(
-                              Icons.edit_rounded,
-                              size: 11,
-                              color: isDark
-                                  ? const Color(0xFF94A3B8)
-                                  : const Color(0xFF64748B),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 2.5),
-                      decoration: BoxDecoration(
-                        color: statusColor.withOpacity(
-                          isDark ? 0.20 : 0.12,
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: statusColor.withOpacity(
-                            isDark ? 0.45 : 0.28,
-                          ),
-                          width: 1.0,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 6,
-                            height: 6,
-                            decoration: BoxDecoration(
-                              color: statusColor,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            vehicle.effectiveStatusLabel,
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.2,
-                              color: isDark
-                                  ? Color.lerp(statusColor, Colors.white, 0.25)
-                                  : (statusColor == AppColors.idle
-                                      ? const Color(0xFFB45309)
-                                      : statusColor),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(width: 10),
-
-              // RIGHT COLUMN: Metrics Grid
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Header Row (Last Update & Button)
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            'Last update \u2022 ${_formatDateTimeShort(vehicle.lastPacketAt)}',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: isDark
-                                  ? Colors.grey.shade400
-                                  : const Color(0xFF0F172A),
-                            ),
-                            maxLines: 2,
-                          ),
-                        ),
-                        Container(
-                          margin: const EdgeInsets.only(left: 8),
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.primary.withOpacity(0.1),
-                            shape: BoxShape.circle,
-                          ),
-                          child: IconButton(
-                            icon: const Icon(Icons.chevron_right_rounded,
-                                size: 18),
-                            color: theme.colorScheme.primary,
-                            constraints: const BoxConstraints(),
-                            padding: const EdgeInsets.all(4),
-                            onPressed: onTap,
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    vehicle.effectiveStatusLabel,
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 0.2,
+                                      color: isDark
+                                          ? Color.lerp(
+                                              statusColor, Colors.white, 0.25)
+                                          : (statusColor == AppColors.idle
+                                              ? const Color(0xFFB45309)
+                                              : statusColor),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 5),
+                  ),
 
-                    // Metrics Grid (3x2 or 2x3 depending on screen size)
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: use2Columns
-                          ? [
-                              // Responsive Column 1 (Speed, Today km, Battery)
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    _MetricItem(
-                                      label: 'Speed',
-                                      value: '${vehicle.speed.round()} km/h',
-                                      labelColor: const Color(0xFFF43F5E), // Sharp Rose
-                                      valueColor: const Color(0xFFEC4899), // Primary Pink
-                                      icon: Icons.speed_rounded,
-                                    ),
-                                    const SizedBox(height: 6),
-                                    _MetricItem(
-                                      label: 'Today km',
-                                      value:
-                                          '${vehicle.todayDistanceKm?.toStringAsFixed(0) ?? '0'} km',
-                                      labelColor: const Color(0xFFEA580C), // Sharp Orange
-                                      valueColor: const Color(0xFFD95D0B), // Burnt Orange
-                                      icon: Icons.near_me_rounded,
-                                    ),
-                                    const SizedBox(height: 6),
-                                    _MetricItem(
-                                      label: 'Battery',
-                                      value: (vehicle.batteryLevel != null &&
-                                              vehicle.batteryLevel! > 0)
-                                          ? '${vehicle.batteryLevel!.toStringAsFixed(2)} V'
-                                          : 'N/A',
-                                      labelColor: const Color(0xFF8B5CF6), // Sharp Violet/Lilac
-                                      valueColor: const Color(0xFF421477), // Dark Purple
-                                      icon: Icons.battery_charging_full_rounded,
-                                    ),
-                                  ],
+                  SizedBox(width: isNarrow ? 6 : 10),
+
+                  // RIGHT COLUMN: Metrics Grid
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // Header Row (Last Update & Button)
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                'Last update \u2022 ${_formatDateTimeShort(vehicle.lastPacketAt)}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: isDark
+                                      ? Colors.grey.shade400
+                                      : const Color(0xFF0F172A),
                                 ),
+                                maxLines: 2,
                               ),
-                              const SizedBox(width: 8),
-                              // Responsive Column 2 (Odometer & Signal/GPS)
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    _MetricItem(
-                                      label: 'Odometer',
-                                      value: vehicle.odometer != null
-                                          ? '${vehicle.odometer!.toStringAsFixed(0)} km'
-                                          : 'N/A',
-                                      labelColor: const Color(0xFF059669), // Sharp Emerald Green
-                                      valueColor: const Color(0xFF10B981), // Emerald
-                                      icon: Icons.alt_route_rounded,
-                                      onTap: () => _showEditVehicleDialog(
-                                        context,
-                                        ref,
-                                        vehicle,
-                                        focusOdometer: true,
-                                      ),
-                                    ),
-                                    if (showFuelMetric) ...[
-                                       const SizedBox(height: 6),
-                                       ..._buildFuelAndRangeMetrics(context, ref, vehicle),
-                                       if (vehicle.isNonSensorFuel) ...[
-                                         const SizedBox(height: 6),
-                                         _MetricItem(
-                                           icon: Icons.water_drop_rounded,
-                                           label: 'Fuel Used',
-                                           value: vehicle.effectiveFuelUsed != null
-                                               ? '${vehicle.effectiveFuelUsed! % 1 == 0 ? vehicle.effectiveFuelUsed!.toStringAsFixed(0) : vehicle.effectiveFuelUsed!.toStringAsFixed(1)} L'
-                                               : '0 L',
-                                           labelColor: const Color(0xFFD97706),
-                                           valueColor: const Color(0xFFB45309),
-                                           onTap: () => context.push('/vehicle/${vehicle.id}/manual-fuel-entry'),
-                                         ),
-                                       ],
-                                     ],
-                                    const SizedBox(height: 6),
-                                    Wrap(
-                                      spacing: 8,
+                            ),
+                            Container(
+                              margin: const EdgeInsets.only(left: 6),
+                              decoration: BoxDecoration(
+                                color:
+                                    theme.colorScheme.primary.withOpacity(0.1),
+                                shape: BoxShape.circle,
+                              ),
+                              child: IconButton(
+                                icon: const Icon(Icons.chevron_right_rounded,
+                                    size: 18),
+                                color: theme.colorScheme.primary,
+                                constraints: const BoxConstraints(),
+                                padding: const EdgeInsets.all(4),
+                                onPressed: onTap,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+
+                        // Metrics Grid (3x2 on wide/tablet, 2xN on portrait phones)
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: use2Columns
+                              ? [
+                                  // Responsive Column 1 (Speed, Today km, Battery)
+                                  Expanded(
+                                    child: Column(
                                       crossAxisAlignment:
-                                          WrapCrossAlignment.center,
+                                          CrossAxisAlignment.start,
                                       children: [
-                                        const Icon(
-                                            Icons.signal_cellular_alt_rounded,
-                                            size: 16,
-                                            color: Colors.green),
-                                        if (vehicle.satellites != null)
-                                          Stack(
-                                            alignment: Alignment.center,
-                                            children: [
-                                              const Icon(
-                                                  Icons.gps_not_fixed_rounded,
-                                                  size: 20,
-                                                  color: Colors.grey),
-                                              Text(
-                                                '${vehicle.satellites}',
-                                                style: const TextStyle(
-                                                  fontSize: 8,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: Colors.grey,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
+                                        _MetricItem(
+                                          label: 'Speed',
+                                          value: '${vehicle.speed.round()} km/h',
+                                          labelColor: const Color(0xFFF43F5E),
+                                          valueColor: const Color(0xFFEC4899),
+                                          icon: Icons.speed_rounded,
+                                        ),
+                                        const SizedBox(height: 6),
+                                        _MetricItem(
+                                          label: 'Today km',
+                                          value:
+                                              '${vehicle.todayDistanceKm?.toStringAsFixed(0) ?? '0'} km',
+                                          labelColor: const Color(0xFFEA580C),
+                                          valueColor: const Color(0xFFD95D0B),
+                                          icon: Icons.near_me_rounded,
+                                        ),
+                                        const SizedBox(height: 6),
+                                        _MetricItem(
+                                          label: 'Battery',
+                                          value: (vehicle.batteryLevel != null &&
+                                                  vehicle.batteryLevel! > 0)
+                                              ? '${vehicle.batteryLevel!.toStringAsFixed(2)} V'
+                                              : 'N/A',
+                                          labelColor: const Color(0xFF8B5CF6),
+                                          valueColor: const Color(0xFF421477),
+                                          icon: Icons
+                                              .battery_charging_full_rounded,
+                                        ),
                                       ],
                                     ),
-                                  ],
-                                ),
-                              ),
-                            ]
-                          : [
-                              // Standard Column 1 (Speed & Battery)
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    _MetricItem(
-                                      label: 'Speed',
-                                      value: '${vehicle.speed.round()} km/h',
-                                      labelColor: const Color(0xFFF43F5E), // Sharp Rose
-                                      valueColor: const Color(0xFFEC4899), // Primary Pink
-                                      icon: Icons.speed_rounded,
-                                    ),
-                                    const SizedBox(height: 6),
-                                    _MetricItem(
-                                      label: 'Battery',
-                                      value: (vehicle.batteryLevel != null &&
-                                              vehicle.batteryLevel! > 0)
-                                          ? '${vehicle.batteryLevel!.toStringAsFixed(2)} V'
-                                          : 'N/A',
-                                      labelColor: const Color(0xFF8B5CF6), // Sharp Violet/Lilac
-                                      valueColor: const Color(0xFF421477), // Dark Purple
-                                      icon: Icons.battery_charging_full_rounded,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              // Standard Column 2 (Today km & Fuel)
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    _MetricItem(
-                                      label: 'Today km',
-                                      value:
-                                          '${vehicle.todayDistanceKm?.toStringAsFixed(0) ?? '0'} km',
-                                      labelColor: const Color(0xFFEA580C), // Sharp Orange
-                                      valueColor: const Color(0xFFD95D0B), // Burnt Orange
-                                      icon: Icons.near_me_rounded,
-                                    ),
-                                    if (showFuelMetric) ...[
-                                       const SizedBox(height: 6),
-                                       ..._buildFuelAndRangeMetrics(context, ref, vehicle),
-                                       if (vehicle.isNonSensorFuel) ...[
-                                         const SizedBox(height: 6),
-                                         _MetricItem(
-                                           icon: Icons.water_drop_rounded,
-                                           label: 'Fuel Used',
-                                           value: vehicle.effectiveFuelUsed != null
-                                               ? '${vehicle.effectiveFuelUsed! % 1 == 0 ? vehicle.effectiveFuelUsed!.toStringAsFixed(0) : vehicle.effectiveFuelUsed!.toStringAsFixed(1)} L'
-                                               : '0 L',
-                                           labelColor: const Color(0xFFD97706),
-                                           valueColor: const Color(0xFFB45309),
-                                           onTap: () => context.push('/vehicle/${vehicle.id}/manual-fuel-entry'),
-                                         ),
-                                       ],
-                                     ],
-                                  ],
-                                ),
-                              ),
-                              // Standard Column 3 (Odometer & Signal/GPS)
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    _MetricItem(
-                                      label: 'Odometer',
-                                      value: vehicle.odometer != null
-                                          ? '${vehicle.odometer!.toStringAsFixed(0)} km'
-                                          : 'N/A',
-                                      labelColor: const Color(0xFF059669), // Sharp Emerald Green
-                                      valueColor: const Color(0xFF10B981), // Emerald
-                                      icon: Icons.alt_route_rounded,
-                                      onTap: () => _showEditVehicleDialog(
-                                        context,
-                                        ref,
-                                        vehicle,
-                                        focusOdometer: true,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Wrap(
-                                      spacing: 8,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  // Responsive Column 2 (Odometer, Fuel, Est. Range & Signal/GPS)
+                                  Expanded(
+                                    child: Column(
                                       crossAxisAlignment:
-                                          WrapCrossAlignment.center,
+                                          CrossAxisAlignment.start,
                                       children: [
-                                        const Icon(
-                                            Icons.signal_cellular_alt_rounded,
-                                            size: 16,
-                                            color: Colors.green),
-                                        if (vehicle.satellites != null)
-                                          Stack(
-                                            alignment: Alignment.center,
-                                            children: [
-                                              const Icon(
-                                                  Icons.gps_not_fixed_rounded,
-                                                  size: 20,
-                                                  color: Colors.grey),
-                                              Text(
-                                                '${vehicle.satellites}',
-                                                style: const TextStyle(
-                                                  fontSize: 8,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: Colors.grey,
-                                                ),
-                                              ),
-                                            ],
+                                        _MetricItem(
+                                          label: 'Odometer',
+                                          value: vehicle.odometer != null
+                                              ? '${vehicle.odometer!.toStringAsFixed(0)} km'
+                                              : 'N/A',
+                                          labelColor: const Color(0xFF059669),
+                                          valueColor: const Color(0xFF10B981),
+                                          icon: Icons.alt_route_rounded,
+                                          onTap: () => _showEditVehicleDialog(
+                                            context,
+                                            ref,
+                                            vehicle,
+                                            focusOdometer: true,
                                           ),
+                                        ),
+                                        if (showFuelMetric) ...[
+                                          const SizedBox(height: 6),
+                                          ..._buildFuelAndRangeMetrics(
+                                              context, ref, vehicle),
+                                          if (vehicle.isNonSensorFuel) ...[
+                                            const SizedBox(height: 6),
+                                            _MetricItem(
+                                              icon: Icons.water_drop_rounded,
+                                              label: 'Fuel Used',
+                                              value: vehicle.effectiveFuelUsed !=
+                                                      null
+                                                  ? '${vehicle.effectiveFuelUsed! % 1 == 0 ? vehicle.effectiveFuelUsed!.toStringAsFixed(0) : vehicle.effectiveFuelUsed!.toStringAsFixed(1)} L'
+                                                  : '0 L',
+                                              labelColor:
+                                                  const Color(0xFFD97706),
+                                              valueColor:
+                                                  const Color(0xFFB45309),
+                                              onTap: () => context.push(
+                                                  '/vehicle/${vehicle.id}/manual-fuel-entry'),
+                                            ),
+                                          ],
+                                        ],
+                                        const SizedBox(height: 6),
+                                        Wrap(
+                                          spacing: 8,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          children: [
+                                            const Icon(
+                                                Icons
+                                                    .signal_cellular_alt_rounded,
+                                                size: 16,
+                                                color: Colors.green),
+                                            if (vehicle.satellites != null)
+                                              Stack(
+                                                alignment: Alignment.center,
+                                                children: [
+                                                  const Icon(
+                                                      Icons
+                                                          .gps_not_fixed_rounded,
+                                                      size: 20,
+                                                      color: Colors.grey),
+                                                  Text(
+                                                    '${vehicle.satellites}',
+                                                    style: const TextStyle(
+                                                      fontSize: 8,
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                      color: Colors.grey,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                          ],
+                                        ),
                                       ],
                                     ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          if (!minimal) ...[
-            const SizedBox(height: 5),
-            _LiveStatusStrip(vehicle: vehicle),
-            const SizedBox(height: 4),
-            Divider(
-                height: 1,
-                color: isDark ? Colors.grey.shade800 : Colors.grey.shade200),
-            const SizedBox(height: 5),
-
-            // BOTTOM ROW: Address
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Padding(
-                  padding: EdgeInsets.only(top: 2),
-                  child: _ColorfulLocationPin(),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: LiveAddress(
-                    vehicle: vehicle,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color:
-                          isDark ? Colors.grey.shade300 : const Color(0xFF0F172A),
-                      height: 1.25,
+                                  ),
+                                ]
+                              : [
+                                  // Wide / Tablet Column 1 (Speed & Battery)
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        _MetricItem(
+                                          label: 'Speed',
+                                          value: '${vehicle.speed.round()} km/h',
+                                          labelColor: const Color(0xFFF43F5E),
+                                          valueColor: const Color(0xFFEC4899),
+                                          icon: Icons.speed_rounded,
+                                        ),
+                                        const SizedBox(height: 6),
+                                        _MetricItem(
+                                          label: 'Battery',
+                                          value: (vehicle.batteryLevel != null &&
+                                                  vehicle.batteryLevel! > 0)
+                                              ? '${vehicle.batteryLevel!.toStringAsFixed(2)} V'
+                                              : 'N/A',
+                                          labelColor: const Color(0xFF8B5CF6),
+                                          valueColor: const Color(0xFF421477),
+                                          icon: Icons
+                                              .battery_charging_full_rounded,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  // Wide / Tablet Column 2 (Today km & Fuel)
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        _MetricItem(
+                                          label: 'Today km',
+                                          value:
+                                              '${vehicle.todayDistanceKm?.toStringAsFixed(0) ?? '0'} km',
+                                          labelColor: const Color(0xFFEA580C),
+                                          valueColor: const Color(0xFFD95D0B),
+                                          icon: Icons.near_me_rounded,
+                                        ),
+                                        if (showFuelMetric) ...[
+                                          const SizedBox(height: 6),
+                                          ..._buildFuelAndRangeMetrics(
+                                              context, ref, vehicle),
+                                          if (vehicle.isNonSensorFuel) ...[
+                                            const SizedBox(height: 6),
+                                            _MetricItem(
+                                              icon: Icons.water_drop_rounded,
+                                              label: 'Fuel Used',
+                                              value: vehicle.effectiveFuelUsed !=
+                                                      null
+                                                  ? '${vehicle.effectiveFuelUsed! % 1 == 0 ? vehicle.effectiveFuelUsed!.toStringAsFixed(0) : vehicle.effectiveFuelUsed!.toStringAsFixed(1)} L'
+                                                  : '0 L',
+                                              labelColor:
+                                                  const Color(0xFFD97706),
+                                              valueColor:
+                                                  const Color(0xFFB45309),
+                                              onTap: () => context.push(
+                                                  '/vehicle/${vehicle.id}/manual-fuel-entry'),
+                                            ),
+                                          ],
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  // Wide / Tablet Column 3 (Odometer & Signal/GPS)
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        _MetricItem(
+                                          label: 'Odometer',
+                                          value: vehicle.odometer != null
+                                              ? '${vehicle.odometer!.toStringAsFixed(0)} km'
+                                              : 'N/A',
+                                          labelColor: const Color(0xFF059669),
+                                          valueColor: const Color(0xFF10B981),
+                                          icon: Icons.alt_route_rounded,
+                                          onTap: () => _showEditVehicleDialog(
+                                            context,
+                                            ref,
+                                            vehicle,
+                                            focusOdometer: true,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Wrap(
+                                          spacing: 8,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          children: [
+                                            const Icon(
+                                                Icons
+                                                    .signal_cellular_alt_rounded,
+                                                size: 16,
+                                                color: Colors.green),
+                                            if (vehicle.satellites != null)
+                                              Stack(
+                                                alignment: Alignment.center,
+                                                children: [
+                                                  const Icon(
+                                                      Icons
+                                                          .gps_not_fixed_rounded,
+                                                      size: 20,
+                                                      color: Colors.grey),
+                                                  Text(
+                                                    '${vehicle.satellites}',
+                                                    style: const TextStyle(
+                                                      fontSize: 8,
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                      color: Colors.grey,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                        ),
+                      ],
                     ),
                   ),
-                ),
-                if (onTrack != null) ...[
-                  const SizedBox(width: 8),
-                  _JumpingGoogleMapPinButton(onTap: onTrack!),
                 ],
+              ),
+              if (!minimal) ...[
+                const SizedBox(height: 5),
+                _LiveStatusStrip(vehicle: vehicle),
+                const SizedBox(height: 4),
+                Divider(
+                    height: 1,
+                    color:
+                        isDark ? Colors.grey.shade800 : Colors.grey.shade200),
+                const SizedBox(height: 5),
+
+                // BOTTOM ROW: Address
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.only(top: 2),
+                      child: _ColorfulLocationPin(),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: LiveAddress(
+                        vehicle: vehicle,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: isDark
+                              ? Colors.grey.shade300
+                              : const Color(0xFF0F172A),
+                          height: 1.25,
+                        ),
+                      ),
+                    ),
+                    if (onTrack != null) ...[
+                      const SizedBox(width: 8),
+                      _JumpingGoogleMapPinButton(onTap: onTrack!),
+                    ],
+                  ],
+                ),
               ],
-            ),
-          ],
-        ],
-      ),
+            ],
+          ),
+        );
+      },
     );
 
     void showDebugDialog() async {
@@ -762,8 +857,7 @@ class _LiveStatusStripState extends State<_LiveStatusStrip> {
           const SizedBox(width: 6),
           Expanded(
             child: RichText(
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              maxLines: 2,
               text: TextSpan(
                 style: TextStyle(
                   fontSize: 10.5,
@@ -894,7 +988,7 @@ List<Widget> _buildFuelAndRangeMetrics(
       _MetricItem(
         icon: Icons.ev_station_rounded,
         label: 'Est. Range',
-        value: '~$estRangeKm km (${kmpl.toStringAsFixed(1)} km/L)',
+        value: '~$estRangeKm km\n(${kmpl.toStringAsFixed(1)} km/L)',
         labelColor: const Color(0xFF0D9488),
         valueColor: const Color(0xFF0F766E),
         onTap: onFuelTap,
@@ -950,17 +1044,21 @@ class _MetricItem extends StatelessWidget {
             ),
             const SizedBox(width: 4),
             Flexible(
-              child: Text(
-                label,
-                style: TextStyle(
-                  color: labelColor,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.15,
-                  height: 1.15,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    color: labelColor,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.1,
+                    height: 1.15,
+                  ),
+                  maxLines: 1,
+                  softWrap: false,
                 ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
               ),
             ),
             if (onTap != null && label == 'Odometer') ...[
@@ -968,29 +1066,43 @@ class _MetricItem extends StatelessWidget {
               Icon(
                 Icons.edit_rounded,
                 size: 9.5,
-                color: labelColor.withOpacity( 0.8),
+                color: labelColor.withOpacity(0.8),
               ),
             ],
           ],
         ),
         const SizedBox(height: 1.5),
 
-        // ── VALUE DOWN (Sharp & vibrant) ──
-        Padding(
-          padding: const EdgeInsets.only(left: 17),
-          child: Text(
-            value,
-            style: TextStyle(
-              color: valColor,
-              fontSize: 12.5,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.2,
-              height: 1.2,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
+        // ── VALUE DOWN (Full column width, adaptive scaling, zero "...") ──
+        value.contains('\n')
+            ? Text(
+                value,
+                style: TextStyle(
+                  color: valColor,
+                  fontSize: 12.0,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.2,
+                  height: 1.2,
+                ),
+                maxLines: 2,
+                softWrap: true,
+              )
+            : FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  value,
+                  style: TextStyle(
+                    color: valColor,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.2,
+                    height: 1.2,
+                  ),
+                  maxLines: 1,
+                  softWrap: false,
+                ),
+              ),
       ],
     );
 

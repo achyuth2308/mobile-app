@@ -7,17 +7,25 @@ import '../../providers/fleet_provider.dart';
 import 'report_detail_screen.dart';
 import 'widgets/report_date_picker_dialog.dart';
 
-/// Reports Hub: 4-category executive entry point
-/// 1. Reports (General Fleet Telemetry: Idle, Stoppage, Distance, Overspeed, Engine On, Consolidated)
-/// 2. Fuel Reports (Sensor: Fuel Graph, KMPL, LPH, Refill, Theft, Fuel Consolidated, Consumption)
-/// 3. Trips (Automated Trips, Full Day Trips, Geofence Trips)
-/// 4. Non-Sensor Fuel Report (Manual Fuel Ingestion & Mileage Analytics)
+/// Reports Hub: Two-level Category -> Sub-Reports flow
+/// 1. General Reports (Idle, Stoppage, Distance, Overspeed, Engine On/Off, Vehicle Consolidated)
+/// 2. Fuel Reports (Fuel Analytics Graph, KMPL, LPH, Refill, Fuel Theft, Fuel Consumption, Fuel Consolidated)
+/// 3. Non-Sensor Fuel Reports (Non-Sensor Fuel Report, Manual Fuel Entry)
+/// 4. Trips Reports (Automated Trips, Full Day Trips, Geofence Trips)
+enum ReportHubCategory {
+  general,
+  fuel,
+  nonSensorFuel,
+  trips,
+}
+
 class ReportsHubScreen extends ConsumerStatefulWidget {
   final String? initialVehicleId;
   final ReportType? initialType;
   final String? initialFromGeofenceId;
   final String? initialToGeofenceId;
   final String? initialMode;
+  final ReportHubCategory? initialCategory;
 
   const ReportsHubScreen({
     this.initialVehicleId,
@@ -25,6 +33,7 @@ class ReportsHubScreen extends ConsumerStatefulWidget {
     this.initialFromGeofenceId,
     this.initialToGeofenceId,
     this.initialMode,
+    this.initialCategory,
     super.key,
   });
 
@@ -33,6 +42,7 @@ class ReportsHubScreen extends ConsumerStatefulWidget {
 }
 
 class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
+  ReportHubCategory? _selectedCategory;
   ReportType? _selectedType;
   DateTime? _selectedStartDate;
   DateTime? _selectedEndDate;
@@ -41,15 +51,46 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
   void initState() {
     super.initState();
     _selectedType = widget.initialType;
+    _selectedCategory = widget.initialCategory ??
+        (widget.initialType != null
+            ? _categoryForType(widget.initialType!)
+            : null);
   }
 
   @override
   void didUpdateWidget(covariant ReportsHubScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.initialType != oldWidget.initialType) {
+    if (widget.initialType != oldWidget.initialType ||
+        widget.initialCategory != oldWidget.initialCategory) {
       setState(() {
         _selectedType = widget.initialType;
+        _selectedCategory = widget.initialCategory ??
+            (widget.initialType != null
+                ? _categoryForType(widget.initialType!)
+                : null);
       });
+    }
+  }
+
+  static ReportHubCategory _categoryForType(ReportType type) {
+    switch (type) {
+      case ReportType.fuelKmpl:
+      case ReportType.fuelLph:
+      case ReportType.fuelRefill:
+      case ReportType.fuelTheft:
+      case ReportType.fuelConsumption:
+      case ReportType.fuelConsolidated:
+        return ReportHubCategory.fuel;
+      case ReportType.nonSensorFuel:
+        return ReportHubCategory.nonSensorFuel;
+      case ReportType.trip:
+      case ReportType.dailyTrip:
+      case ReportType.geofenceTransit:
+      case ReportType.geofenceSinglePlace:
+      case ReportType.manualTrip:
+        return ReportHubCategory.trips;
+      default:
+        return ReportHubCategory.general;
     }
   }
 
@@ -109,7 +150,7 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
   static const List<_ReportItemDef> _fuelReports = [
     _ReportItemDef(
       type: null,
-      title: 'Fuel Graph',
+      title: 'Fuel Analytics (Graph)',
       description: 'Interactive dual-axis graph with 2-stage zoom telemetry',
       icon: Icons.show_chart_rounded,
       color: Color(0xFF0EA5E9),
@@ -142,27 +183,27 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
     ),
     _ReportItemDef(
       type: ReportType.fuelTheft,
-      title: 'Theft Report',
+      title: 'Fuel Theft Report',
       description: 'Abrupt level drops, siphoning alerts & drain detection',
       icon: Icons.warning_amber_rounded,
       color: Color(0xFFEF4444),
       bg: Color(0xFFFEF2F2),
     ),
     _ReportItemDef(
-      type: ReportType.fuelConsolidated,
-      title: 'Fuel Consolidated',
-      description: 'Fleet-wide fuel telemetry roll-up and audit summary',
-      icon: Icons.summarize_rounded,
-      color: Color(0xFF14B8A6),
-      bg: Color(0xFFF0FDFA),
-    ),
-    _ReportItemDef(
       type: ReportType.fuelConsumption,
-      title: 'Fuel Consumption',
+      title: 'Fuel Consumption Report',
       description: 'Fuel volume burned across driving vs idle intervals',
       icon: Icons.water_drop_rounded,
       color: Color(0xFF06B6D4),
       bg: Color(0xFFECFEFF),
+    ),
+    _ReportItemDef(
+      type: ReportType.fuelConsolidated,
+      title: 'Fuel Consolidated Report',
+      description: 'Fleet-wide fuel telemetry roll-up and audit summary',
+      icon: Icons.summarize_rounded,
+      color: Color(0xFF14B8A6),
+      bg: Color(0xFFF0FDFA),
     ),
   ];
 
@@ -364,64 +405,71 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
     );
   }
 
-  void _showManualFuelInfoDialog(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      builder: (BuildContext ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        icon: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: const Color(0xFF7C3AED).withOpacity(0.12),
-            shape: BoxShape.circle,
-          ),
-          child: const Icon(Icons.edit_note_rounded,
-              color: Color(0xFF7C3AED), size: 36),
+  void _openManualFuelEntry(BuildContext context) {
+    final nonSensorVehicles = ref
+        .read(fleetProvider)
+        .vehicles
+        .where((v) => v.isNonSensorFuel)
+        .toList();
+    if (nonSensorVehicles.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+              'All vehicles in this account are calibrated with physical fuel sensors.'),
+          behavior: SnackBarBehavior.floating,
         ),
-        title: const Text(
-          'Non-Sensor Fuel Report',
-          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
-        ),
-        content: const Text(
-          'Non-sensor fuel monitoring allows logging manual fuel bills, pump receipts, and tracking odometer mileage for vehicles without hardware fuel level sensors.\n\nManual entries sync directly with the production database.',
-          style: TextStyle(fontSize: 13, height: 1.5),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Close'),
-          ),
-          FilledButton(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              final nonSensorVehicles = ref
-                  .read(fleetProvider)
-                  .vehicles
-                  .where((v) => v.isNonSensorFuel)
-                  .toList();
-              if (nonSensorVehicles.isEmpty) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                        'All vehicles in this account are calibrated with physical fuel sensors.'),
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-              } else {
-                context.push('/manual-fuel-entry');
-              }
-            },
-            style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFF7C3AED),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10)),
-            ),
-            child: const Text('Open Entry',
-                style: TextStyle(fontWeight: FontWeight.bold)),
-          ),
-        ],
+      );
+      return;
+    }
+
+    if (widget.initialVehicleId != null &&
+        nonSensorVehicles.any((v) => v.id == widget.initialVehicleId)) {
+      context.push('/vehicle/${widget.initialVehicleId}/manual-fuel-entry');
+    } else {
+      context.push('/manual-fuel-entry');
+    }
+  }
+
+  List<_ReportCategoryDef> _categories({required bool showSensorFuelSection}) {
+    return <_ReportCategoryDef>[
+      const _ReportCategoryDef(
+        category: ReportHubCategory.general,
+        title: 'General Reports',
+        subtitle: 'Idle, Stoppage, Distance, Overspeed, Engine On/Off & Consolidated',
+        icon: Icons.assessment_rounded,
+        color: Color(0xFF2563EB),
+        bg: Color(0xFFEFF6FF),
+        items: _generalReports,
       ),
-    );
+      if (showSensorFuelSection)
+        const _ReportCategoryDef(
+          category: ReportHubCategory.fuel,
+          title: 'Fuel Reports',
+          subtitle: 'Fuel Analytics Graph, KMPL, LPH, Refill, Theft, Consumption & Consolidated',
+          icon: Icons.local_gas_station_rounded,
+          color: Color(0xFF059669),
+          bg: Color(0xFFECFDF5),
+          items: _fuelReports,
+        ),
+      const _ReportCategoryDef(
+        category: ReportHubCategory.nonSensorFuel,
+        title: 'Non-Sensor Fuel Reports',
+        subtitle: 'Non-Sensor Fuel analytics & Manual Fuel Entry logs',
+        icon: Icons.edit_note_rounded,
+        color: Color(0xFF7C3AED),
+        bg: Color(0xFFF5F3FF),
+        items: _manualFuelReports,
+      ),
+      const _ReportCategoryDef(
+        category: ReportHubCategory.trips,
+        title: 'Trips Reports',
+        subtitle: 'Automated Trips, Full Day Trips & Geofence Corridor Trips',
+        icon: Icons.alt_route_rounded,
+        color: Color(0xFF4F46E5),
+        bg: Color(0xFFEEF2FF),
+        items: _tripsReports,
+      ),
+    ];
   }
 
   @override
@@ -438,72 +486,274 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
 
     // If an individual report table is selected, show ReportDetailScreen
     if (_selectedType != null) {
-      if (_selectedType!.isFuelReport && !showSensorFuelSection) {
+      if (_selectedType!.isFuelReport &&
+          _selectedType != ReportType.nonSensorFuel &&
+          !showSensorFuelSection) {
         // Automatically block sensor fuel reports for non-sensor customers/vehicles
         _selectedType = null;
       } else {
-        return ReportDetailScreen(
-          key: ValueKey<String>(
-              '${widget.initialVehicleId}_${_selectedType!.name}_${_selectedStartDate?.millisecondsSinceEpoch}'),
-          type: _selectedType!,
-          initialStartDate: _selectedStartDate,
-          initialEndDate: _selectedEndDate,
-          initialVehicleId: widget.initialVehicleId,
-          initialFromGeofenceId: widget.initialFromGeofenceId,
-          initialToGeofenceId: widget.initialToGeofenceId,
-          initialMode: widget.initialMode,
-          onBackToHub: () {
-            setState(() {
-              _selectedType = null;
-            });
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (bool didPop, dynamic result) {
+            if (!didPop && mounted) {
+              setState(() {
+                _selectedType = null;
+              });
+            }
           },
+          child: ReportDetailScreen(
+            key: ValueKey<String>(
+                '${widget.initialVehicleId}_${_selectedType!.name}_${_selectedStartDate?.millisecondsSinceEpoch}'),
+            type: _selectedType!,
+            initialStartDate: _selectedStartDate,
+            initialEndDate: _selectedEndDate,
+            initialVehicleId: widget.initialVehicleId,
+            initialFromGeofenceId: widget.initialFromGeofenceId,
+            initialToGeofenceId: widget.initialToGeofenceId,
+            initialMode: widget.initialMode,
+            onBackToHub: () {
+              setState(() {
+                _selectedType = null;
+              });
+            },
+          ),
         );
       }
     }
 
     final ThemeData theme = Theme.of(context);
     final bool isDark = theme.brightness == Brightness.dark;
+    final List<_ReportCategoryDef> categories =
+        _categories(showSensorFuelSection: showSensorFuelSection);
 
-    return Scaffold(
-      backgroundColor:
-          isDark ? const Color(0xFF0F172A) : const Color(0xFFEDF1F7),
-      appBar: AppBar(
-        title: const Text(
-          'Reports',
-          style: TextStyle(
-            fontWeight: FontWeight.w800,
-            fontSize: 20,
-            letterSpacing: -0.4,
-            color: Color(0xFF0F172A),
+    if (_selectedCategory == ReportHubCategory.fuel && !showSensorFuelSection) {
+      _selectedCategory = null;
+    }
+
+    final _ReportCategoryDef? activeCategoryDef = _selectedCategory != null
+        ? categories
+            .where((c) => c.category == _selectedCategory)
+            .firstOrNull
+        : null;
+
+    return PopScope(
+      canPop: activeCategoryDef == null,
+      onPopInvokedWithResult: (bool didPop, dynamic result) {
+        if (!didPop && activeCategoryDef != null && mounted) {
+          setState(() {
+            _selectedCategory = null;
+          });
+        }
+      },
+      child: Scaffold(
+        backgroundColor:
+            isDark ? const Color(0xFF0F172A) : const Color(0xFFEDF1F7),
+        appBar: AppBar(
+          title: Text(
+            activeCategoryDef?.title ?? 'Reports',
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              fontSize: 20,
+              letterSpacing: -0.4,
+              color: isDark ? Colors.white : const Color(0xFF0F172A),
+            ),
+          ),
+          elevation: 0,
+          backgroundColor:
+              isDark ? const Color(0xFF162036) : const Color(0xFFEDF1F7),
+          foregroundColor: isDark ? Colors.white : const Color(0xFF0F172A),
+          surfaceTintColor: Colors.transparent,
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back_rounded),
+            onPressed: () {
+              if (activeCategoryDef != null) {
+                setState(() {
+                  _selectedCategory = null;
+                });
+              } else if (context.canPop()) {
+                context.pop();
+              } else {
+                context.go('/dashboard');
+              }
+            },
           ),
         ),
-        elevation: 0,
-        backgroundColor:
-            isDark ? const Color(0xFF162036) : const Color(0xFFEDF1F7),
-        foregroundColor: isDark ? Colors.white : const Color(0xFF0F172A),
-        surfaceTintColor: Colors.transparent,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: () {
-            if (context.canPop()) {
-              context.pop();
-            } else {
-              context.go('/dashboard');
-            }
-          },
+        body: activeCategoryDef == null
+            ? _buildCategoriesBody(categories, isDark)
+            : _buildCategoryItemsBody(activeCategoryDef, isDark),
+      ),
+    );
+  }
+
+  Widget _buildCategoriesBody(
+    List<_ReportCategoryDef> categories,
+    bool isDark,
+  ) {
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final bool useGrid = constraints.maxWidth >= 680;
+        return ListView(
+          physics: const BouncingScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 48),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 2, 4, 14),
+              child: Text(
+                'Select a report category to view available reports',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color:
+                      isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                ),
+              ),
+            ),
+            if (useGrid)
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: categories.map((cat) {
+                  final double cardWidth = (constraints.maxWidth - 28 - 12) / 2;
+                  return SizedBox(
+                    width: cardWidth,
+                    child: _buildCategoryCard(cat, isDark),
+                  );
+                }).toList(),
+              )
+            else
+              Column(
+                children: [
+                  for (int i = 0; i < categories.length; i++) ...[
+                    _buildCategoryCard(categories[i], isDark),
+                    if (i < categories.length - 1) const SizedBox(height: 12),
+                  ],
+                ],
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildCategoryCard(_ReportCategoryDef cat, bool isDark) {
+    return Material(
+      color: isDark ? const Color(0xFF162036) : Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      elevation: 0,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () {
+          setState(() {
+            _selectedCategory = cat.category;
+          });
+        },
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+              width: 1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF0F172A).withOpacity(isDark ? 0.25 : 0.04),
+                blurRadius: 12,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: isDark ? cat.color.withOpacity(0.18) : cat.bg,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(cat.icon, color: cat.color, size: 24),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            cat.title,
+                            style: TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.2,
+                              color: isDark
+                                  ? Colors.white
+                                  : const Color(0xFF0F172A),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? cat.color.withOpacity(0.18)
+                                : cat.bg,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            '${cat.items.length}',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              color: cat.color,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      cat.subtitle,
+                      style: TextStyle(
+                        fontSize: 12.2,
+                        height: 1.35,
+                        color: isDark
+                            ? const Color(0xFF94A3B8)
+                            : const Color(0xFF64748B),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 22,
+                color: isDark
+                    ? const Color(0xFF64748B)
+                    : const Color(0xFF94A3B8),
+              ),
+            ],
+          ),
         ),
       ),
-      body: ListView(
-        physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.only(top: 4, bottom: 48),
-        children: [
-          _buildReportSection('Activity', _generalReports, isDark),
-          if (showSensorFuelSection)
-            _buildReportSection('Fuel & Sensors', _fuelReports, isDark),
-          _buildReportSection('Trips', _tripsReports, isDark),
-          _buildReportSection('Non-Sensor Fuel', _manualFuelReports, isDark),
-        ],
-      ),
+    );
+  }
+
+  Widget _buildCategoryItemsBody(
+    _ReportCategoryDef category,
+    bool isDark,
+  ) {
+    return ListView(
+      physics: const BouncingScrollPhysics(),
+      padding: const EdgeInsets.only(top: 8, bottom: 48),
+      children: [
+        _buildReportSection(category.title, category.items, isDark),
+      ],
     );
   }
 
@@ -577,7 +827,7 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
           if (item.isFuelGraph) {
             _showFuelGraphVehiclePicker(context);
           } else if (item.isManualFuel) {
-            _showManualFuelInfoDialog(context);
+            _openManualFuelEntry(context);
           } else if (item.type != null) {
             final DateTime now = DateTime.now();
             final bool isConsolidated = item.type == ReportType.consolidated ||
@@ -627,21 +877,43 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14.5),
           child: Row(
             children: [
-              Icon(
-                item.icon,
-                size: 23,
-                color: item.color,
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: isDark ? item.color.withOpacity(0.16) : item.bg,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  item.icon,
+                  size: 20,
+                  color: item.color,
+                ),
               ),
-              const SizedBox(width: 15),
+              const SizedBox(width: 14),
               Expanded(
-                child: Text(
-                  item.title,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: -0.2,
-                    color: isDark ? Colors.white : const Color(0xFF1E293B),
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.title,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.2,
+                        color: isDark ? Colors.white : const Color(0xFF1E293B),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      item.description,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark
+                            ? const Color(0xFF94A3B8)
+                            : const Color(0xFF64748B),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               Icon(
@@ -656,6 +928,26 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
       ),
     );
   }
+}
+
+class _ReportCategoryDef {
+  final ReportHubCategory category;
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final Color color;
+  final Color bg;
+  final List<_ReportItemDef> items;
+
+  const _ReportCategoryDef({
+    required this.category,
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.color,
+    required this.bg,
+    required this.items,
+  });
 }
 
 class _ReportItemDef {

@@ -31,6 +31,22 @@ class FuelAnalyticsScreen extends ConsumerWidget {
         .where((Vehicle v) => v.id == state.selectedVehicleId)
         .firstOrNull;
 
+    // Fuel graph is only for vehicles with a hardware fuel sensor.
+    if (currentVehicle != null && !currentVehicle.hasHardwareFuelSensor) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Fuel Graph')),
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(
+              'This vehicle has no fuel sensor, so fuel analytics are not available.',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      );
+    }
+
     final String vehicleLabel = currentVehicle != null
         ? '${currentVehicle.displayName} (${currentVehicle.registrationNumber})'
         : (state.selectedVehicleId ?? 'Select Vehicle');
@@ -46,7 +62,9 @@ class FuelAnalyticsScreen extends ConsumerWidget {
           onTap: () {
             _showVehiclePickerSheet(
               context: context,
-              vehicles: vehicles,
+              vehicles: vehicles
+                  .where((Vehicle v) => v.hasHardwareFuelSensor)
+                  .toList(),
               selectedId: state.selectedVehicleId,
               onSelect: (String newId) => notifier.selectVehicle(newId),
             );
@@ -170,9 +188,7 @@ class FuelAnalyticsScreen extends ConsumerWidget {
         ),
         data: (FuelReportData data) {
           final FuelReportSummary summary = data.summary;
-          final double startOdo = summary.startOdo > 0
-              ? summary.startOdo
-              : (data.points.isNotEmpty ? data.points.first.odo : 0.0);
+          final double startOdo = summary.startOdo;
           final double endOdo = summary.endOdo > 0
               ? summary.endOdo
               : (data.points.isNotEmpty ? data.points.last.odo : 0.0);
@@ -881,7 +897,7 @@ class FuelAnalyticsScreen extends ConsumerWidget {
                           Padding(
                             padding: const EdgeInsets.only(left: 26),
                             child: Text(
-                              '${_formatOdo(startOdo)} → ${_formatOdo(endOdo)}',
+                              '${_formatOdo(startOdo, allowZero: endOdo > 0)} → ${_formatOdo(endOdo)}',
                               style: const TextStyle(
                                 fontSize: 14.5,
                                 fontWeight: FontWeight.w800,
@@ -1147,8 +1163,8 @@ class FuelAnalyticsScreen extends ConsumerWidget {
     );
   }
 
-  String _formatOdo(double odo) {
-    if (odo <= 0) return '-';
+  String _formatOdo(double odo, {bool allowZero = false}) {
+    if (odo < 0 || (odo == 0 && !allowZero)) return '-';
     final double val = odo > 10000000 ? odo / 1000.0 : odo;
     return '${val.toStringAsFixed(1)} km';
   }
