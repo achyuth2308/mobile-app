@@ -20,6 +20,9 @@ import 'widgets/report_date_picker_dialog.dart';
 import 'widgets/report_filter_bar.dart';
 import 'widgets/report_table_views.dart';
 import 'widgets/report_top_tabs.dart';
+import 'widgets/consolidated_card_report_view.dart';
+import 'widgets/distance_card_report_view.dart';
+import 'widgets/overspeed_card_report_view.dart';
 import 'widgets/today_distance_report_view.dart';
 
 class ReportDetailScreen extends ConsumerStatefulWidget {
@@ -666,44 +669,6 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
         elevation: 0,
         foregroundColor: const Color(0xFF0F172A),
         iconTheme: const IconThemeData(color: Color(0xFF0F172A)),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: InkWell(
-              onTap: _openDatePicker,
-              borderRadius: BorderRadius.circular(8),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: const Color(0xFFCBD5E1)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.calendar_month_rounded,
-                      size: 15,
-                      color: Color(0xFF2563EB),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      Fmt.dateWeb(_startDate) == Fmt.dateWeb(_endDate)
-                          ? Fmt.dateWeb(_startDate)
-                          : '${Fmt.dateWeb(_startDate)} - ${Fmt.dateWeb(_endDate)}',
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF0F172A),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
         bottom: const PreferredSize(
           preferredSize: Size.fromHeight(1),
           child: Divider(height: 1, color: Color(0xFFE2E8F0)),
@@ -721,6 +686,7 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
                 type: _currentType,
                 startDate: _startDate,
                 endDate: _endDate,
+                onOpenDatePicker: _openDatePicker,
                 onDateRangeChanged: (DateTime s, DateTime e) {
                   setState(() {
                     _startDate = s;
@@ -802,17 +768,15 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
                           bottom: BorderSide(color: Color(0xFFF1F5F9)),
                         ),
                       ),
-                      child: Wrap(
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 8,
-                        runSpacing: 8,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: <Widget>[
-                          Wrap(
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: <Widget>[
+                          Expanded(
+                            child: Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: <Widget>[
                               const Text(
                                 'Report Results',
                                 style: TextStyle(
@@ -870,6 +834,8 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
                                 ),
                             ],
                           ),
+                          ),
+                          const SizedBox(width: 8),
 
                           // Download Action Button (compact colorful icon button)
                           Material(
@@ -1446,9 +1412,13 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
             vehicles: ref.watch(fleetProvider).vehicles,
           );
         }
-        return DailyDistanceReportTable(rows: res.rows);
+        return DistanceCardReportView(
+          rows: res.rows,
+          startDate: _startDate,
+          endDate: _endDate,
+        );
       case ReportType.overspeeding:
-        return OverspeedingReportTable(
+        return OverspeedCardReportView(
           rows: res.rows,
           startDate: _startDate,
           endDate: _endDate,
@@ -1477,11 +1447,10 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
               selectedVehicle?.registrationNumber ?? selectedVehicle?.plate,
         );
       case ReportType.consolidated:
-        return ConsolidatedReportTable(
+        return ConsolidatedCardReportView(
           rows: res.rows,
           startDate: _startDate,
           endDate: _endDate,
-          vehicles: ref.watch(fleetProvider).vehicles,
         );
             case ReportType.nonSensorFuel:
         return NonSensorFuelReportTable(

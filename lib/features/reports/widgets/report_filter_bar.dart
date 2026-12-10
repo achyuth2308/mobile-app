@@ -33,6 +33,7 @@ class ReportFilterBar extends ConsumerWidget {
     this.onSpeedLimitChanged,
     this.minIdleMinutes = 4,
     this.onMinIdleMinutesChanged,
+    this.onOpenDatePicker,
     super.key,
   });
 
@@ -43,6 +44,7 @@ class ReportFilterBar extends ConsumerWidget {
   final String? vehicleId;
   final ValueChanged<String?> onVehicleChanged;
   final VoidCallback onGenerate;
+  final VoidCallback? onOpenDatePicker;
   final bool isLoading;
   final bool requiresVehicle;
   final ValueChanged<ReportType>? onTypeChanged;
@@ -318,6 +320,62 @@ class ReportFilterBar extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
+          if (onOpenDatePicker != null) ...<Widget>[
+            const Text(
+              'DATE RANGE',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF64748B),
+                letterSpacing: 0.6,
+              ),
+            ),
+            const SizedBox(height: 6),
+            InkWell(
+              onTap: onOpenDatePicker,
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFCBD5E1)),
+                ),
+                child: Row(
+                  children: <Widget>[
+                    const Icon(
+                      Icons.calendar_month_rounded,
+                      size: 18,
+                      color: Color(0xFF2563EB),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        '${startDate.day.toString().padLeft(2, '0')}-${startDate.month.toString().padLeft(2, '0')}-${startDate.year}' ==
+                                '${endDate.day.toString().padLeft(2, '0')}-${endDate.month.toString().padLeft(2, '0')}-${endDate.year}'
+                            ? '${startDate.day.toString().padLeft(2, '0')}-${startDate.month.toString().padLeft(2, '0')}-${startDate.year}'
+                            : '${startDate.day.toString().padLeft(2, '0')}-${startDate.month.toString().padLeft(2, '0')}-${startDate.year} - ${endDate.day.toString().padLeft(2, '0')}-${endDate.month.toString().padLeft(2, '0')}-${endDate.year}',
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF0F172A),
+                        ),
+                      ),
+                    ),
+                    const Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      size: 18,
+                      color: Color(0xFF64748B),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
           // CATEGORY & REPORT DROPDOWN SELECTOR
           if (onTypeChanged != null) ...<Widget>[
             () {
@@ -831,20 +889,14 @@ class ReportFilterBar extends ConsumerWidget {
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                const Row(
-                  children: <Widget>[
-                    Icon(Icons.speed_rounded, size: 14, color: Color(0xFFDC2626)),
-                    SizedBox(width: 6),
-                    Text(
-                      'SPEED LIMIT (KM/H)',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF64748B),
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                  ],
+                const Text(
+                  'SPEED LIMIT (KM/H)',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF64748B),
+                    letterSpacing: 0.5,
+                  ),
                 ),
                 const SizedBox(height: 6),
                 Container(
@@ -876,6 +928,9 @@ class ReportFilterBar extends ConsumerWidget {
                             hintText: 'Enter speed limit (e.g. 60)',
                             hintStyle: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
                             border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            filled: false,
                             isDense: true,
                             contentPadding: EdgeInsets.symmetric(vertical: 12),
                           ),
@@ -1117,7 +1172,7 @@ class _IdleMinDurationControl extends StatefulWidget {
 }
 
 class _IdleMinDurationControlState extends State<_IdleMinDurationControl> {
-  static const List<int> _presets = <int>[1, 2, 4, 5, 10, 15, 30];
+  static const List<int> _presets = <int>[4, 5, 10, 15, 30];
   late final TextEditingController _controller;
 
   @override
@@ -1211,81 +1266,6 @@ class _IdleMinDurationControlState extends State<_IdleMinDurationControl> {
               ),
             );
           }).toList(),
-        ),
-        const SizedBox(height: 8),
-        Container(
-          height: 44,
-          decoration: BoxDecoration(
-            color: const Color(0xFFF8FAFC),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-          ),
-          child: Row(
-            children: <Widget>[
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 12),
-                child: Icon(Icons.edit_rounded,
-                    size: 16, color: Color(0xFFD97706)),
-              ),
-              Expanded(
-                child: TextField(
-                  controller: _controller,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: <TextInputFormatter>[
-                    FilteringTextInputFormatter.digitsOnly,
-                  ],
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: (_) => _applyCustom(),
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF0F172A),
-                  ),
-                  decoration: const InputDecoration(
-                    hintText: 'Custom minutes (e.g. 4)',
-                    hintStyle:
-                        TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
-                    border: InputBorder.none,
-                    isDense: true,
-                    contentPadding: EdgeInsets.symmetric(vertical: 12),
-                  ),
-                ),
-              ),
-              const Text(
-                'mins',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF64748B),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: InkWell(
-                  onTap: _applyCustom,
-                  borderRadius: BorderRadius.circular(8),
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFEF3C7),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: const Color(0xFFFDE68A)),
-                    ),
-                    child: const Text(
-                      'Apply',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFFB45309),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
         ),
       ],
     );

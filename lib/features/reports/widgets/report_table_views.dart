@@ -4904,47 +4904,84 @@ class _DailyTripReportTableState extends State<DailyTripReportTable> {
                 const Divider(height: 1, color: Color(0xFFF1F5F9)),
                 const SizedBox(height: 10),
 
-                // Metrics Row
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: <Widget>[
-                    _buildStat(
-                      label: 'DRIVING TIME',
-                      value:
-                          Fmt.durationWeb(r.drivingSeconds ?? r.runningSeconds),
-                    ),
-                    _buildStat(
-                      label: 'STOPPAGE TIME',
-                      value: Fmt.durationWeb(
-                        (r.stoppedSeconds != null && r.stoppedSeconds! > 0)
-                            ? r.stoppedSeconds
-                            : ((r.totalSpanSeconds != null &&
-                                    (r.drivingSeconds ?? r.runningSeconds) !=
-                                        null &&
-                                    r.totalSpanSeconds! >
-                                        (r.drivingSeconds ?? r.runningSeconds)!)
-                                ? (r.totalSpanSeconds! -
-                                    (r.drivingSeconds ?? r.runningSeconds)!)
-                                : r.stoppedSeconds),
+                // Metrics Grid (2-column to prevent horizontal overflow)
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFF1F5F9)),
+                  ),
+                  child: Column(
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: _buildStat(
+                              label: 'DRIVING TIME',
+                              value: Fmt.durationWeb(
+                                r.drivingSeconds ?? r.runningSeconds,
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: _buildStat(
+                              label: 'STOPPAGE TIME',
+                              value: Fmt.durationWeb(
+                                (r.stoppedSeconds != null &&
+                                        r.stoppedSeconds! > 0)
+                                    ? r.stoppedSeconds
+                                    : ((r.totalSpanSeconds != null &&
+                                            (r.drivingSeconds ??
+                                                    r.runningSeconds) !=
+                                                null &&
+                                            r.totalSpanSeconds! >
+                                                (r.drivingSeconds ??
+                                                    r.runningSeconds)!)
+                                        ? (r.totalSpanSeconds! -
+                                            (r.drivingSeconds ??
+                                                r.runningSeconds)!)
+                                        : r.stoppedSeconds),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                    _buildStat(
-                      label: 'STOPS',
-                      value: '${r.stopsCount}',
-                    ),
-                    _buildStat(
-                      label: 'MAX SPEED',
-                      value: r.maxSpeedVal != null
-                          ? '${r.maxSpeedVal!.round()} km/h'
-                          : '-',
-                    ),
-                    _buildStat(
-                      label: 'AVG SPEED',
-                      value: r.avgSpeedVal != null
-                          ? '${r.avgSpeedVal!.round()} km/h'
-                          : '-',
-                    ),
-                  ],
+                      const SizedBox(height: 8),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: _buildStat(
+                              label: 'STOPS',
+                              value: '${r.stopsCount}',
+                            ),
+                          ),
+                          Expanded(
+                            child: _buildStat(
+                              label: 'MAX SPEED',
+                              value: r.maxSpeedVal != null
+                                  ? '${r.maxSpeedVal!.round()} km/h'
+                                  : '-',
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: _buildStat(
+                              label: 'AVG SPEED',
+                              value: r.avgSpeedVal != null
+                                  ? '${r.avgSpeedVal!.round()} km/h'
+                                  : '-',
+                            ),
+                          ),
+                          const Expanded(child: SizedBox.shrink()),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
 
                 // Expandable intermediate legs

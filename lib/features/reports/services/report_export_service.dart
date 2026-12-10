@@ -1,9 +1,29 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter/services.dart' show rootBundle;
+
 import '../../../core/utils/formatters.dart';
 import '../../../data/models/report_models.dart';
 import 'download_helper/download_helper.dart';
 
 class ReportExportService {
   const ReportExportService._();
+
+  static String? _cachedLogoDataUri;
+
+  static Future<String?> _getLogoDataUri() async {
+    if (_cachedLogoDataUri != null) return _cachedLogoDataUri;
+    try {
+      final ByteData data =
+          await rootBundle.load('assets/images/fuel_tracks_logo.png');
+      final String b64 = base64Encode(data.buffer.asUint8List());
+      _cachedLogoDataUri = 'data:image/png;base64,$b64';
+      return _cachedLogoDataUri;
+    } catch (_) {
+      return null;
+    }
+  }
 
   static List<List<dynamic>> _buildRowsForType(ReportType type, List<ReportRow> rows) {
     final List<List<dynamic>> tableData = <List<dynamic>>[];
@@ -358,7 +378,16 @@ class ReportExportService {
     if (rows.isEmpty) return;
 
     final List<List<dynamic>> tableData = _buildRowsForType(type, rows);
-    final String csv = _buildCsvString(tableData);
+    final String generatedAt = DateTime.now().toLocal().toString().split('.')[0];
+    final List<List<dynamic>> brandedData = <List<dynamic>>[
+      <dynamic>['FUEL TRACKS - Fleet Management'],
+      <dynamic>['Report', type.label],
+      <dynamic>['Generated', generatedAt],
+      <dynamic>['Total Records', rows.length],
+      <dynamic>[],
+      ...tableData,
+    ];
+    final String csv = _buildCsvString(brandedData);
     final String fileName = '${type.name}_report_${DateTime.now().millisecondsSinceEpoch}.csv';
 
     await downloadFileUniversal(
@@ -375,11 +404,44 @@ class ReportExportService {
     if (rows.isEmpty) return;
 
     final List<List<dynamic>> tableData = _buildRowsForType(type, rows);
-    final String csv = _buildCsvString(tableData);
-    final String fileName = '${type.name}_report_${DateTime.now().millisecondsSinceEpoch}.csv';
+    if (tableData.isEmpty) return;
+
+    final String? logoUri = await _getLogoDataUri();
+    final List<dynamic> headers = tableData.first;
+    final List<List<dynamic>> dataRows = tableData.sublist(1);
+    final String generatedAt = DateTime.now().toLocal().toString().split('.')[0];
+
+    final StringBuffer html = StringBuffer();
+    html.writeln('<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">');
+    html.writeln('<head><meta charset="utf-8"></head><body>');
+    html.writeln('<table border="0" cellpadding="4" cellspacing="0">');
+    if (logoUri != null) {
+      html.writeln('<tr><td colspan="${headers.length}"><img src="$logoUri" height="44" /></td></tr>');
+    }
+    html.writeln('<tr><td colspan="${headers.length}" style="font-size:16px;font-weight:bold;color:#0F172A;">${type.label}</td></tr>');
+    html.writeln('<tr><td colspan="${headers.length}" style="font-size:11px;color:#64748B;">Generated: $generatedAt | Total Records: ${dataRows.length}</td></tr>');
+    html.writeln('<tr><td colspan="${headers.length}"></td></tr>');
+    html.writeln('</table>');
+    html.writeln('<table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:11px;">');
+    html.writeln('<thead><tr>');
+    for (final dynamic h in headers) {
+      html.writeln('<th style="background-color:#1E293B;color:#FFFFFF;font-weight:bold;text-align:left;">$h</th>');
+    }
+    html.writeln('</tr></thead><tbody>');
+    for (int i = 0; i < dataRows.length; i++) {
+      final String bg = i.isEven ? '#FFFFFF' : '#F8FAFC';
+      html.writeln('<tr style="background-color:$bg;">');
+      for (final dynamic cell in dataRows[i]) {
+        html.writeln('<td>$cell</td>');
+      }
+      html.writeln('</tr>');
+    }
+    html.writeln('</tbody></table></body></html>');
+
+    final String fileName = '${type.name}_report_${DateTime.now().millisecondsSinceEpoch}.xls';
 
     await downloadFileUniversal(
-      content: csv,
+      content: html.toString(),
       fileName: fileName,
       mimeType: 'application/vnd.ms-excel;charset=utf-8',
     );
@@ -394,6 +456,7 @@ class ReportExportService {
     final List<List<dynamic>> tableData = _buildRowsForType(type, rows);
     if (tableData.isEmpty) return;
 
+    final String? logoUri = await _getLogoDataUri();
     final List<dynamic> headers = tableData.first;
     final List<List<dynamic>> dataRows = tableData.sublist(1);
 
@@ -404,21 +467,28 @@ class ReportExportService {
     html.writeln('<style>');
     html.writeln('@media print { @page { size: landscape; margin: 12mm; } }');
     html.writeln('body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; margin: 24px; color: #0F172A; }');
-    html.writeln('.header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #2563EB; padding-bottom: 12px; margin-bottom: 16px; }');
+    html.writeln('.header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #2563EB; padding-bottom: 12px; margin-bottom: 16px; }');
+    html.writeln('.brand { display: flex; align-items: center; gap: 14px; }');
+    html.writeln('.logo { height: 44px; width: auto; object-fit: contain; }');
     html.writeln('.title { font-size: 20px; font-weight: 700; color: #1E293B; margin: 0; }');
     html.writeln('.meta { font-size: 12px; color: #64748B; margin-top: 4px; }');
-    html.writeln('.badge { background: #EFF6FF; color: #2563EB; font-weight: 700; font-size: 11px; padding: 4px 8px; border-radius: 6px; }');
+    html.writeln('.badge { background: #EFF6FF; color: #2563EB; font-weight: 700; font-size: 11px; padding: 4px 10px; border-radius: 6px; }');
     html.writeln('table { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 12px; }');
-    html.writeln('th { background: #F8FAFC; color: #475569; font-weight: 700; text-align: left; padding: 8px 10px; border-bottom: 2px solid #E2E8F0; white-space: nowrap; }');
+    html.writeln('th { background: #1E293B; color: #FFFFFF; font-weight: 700; text-align: left; padding: 8px 10px; white-space: nowrap; }');
     html.writeln('td { padding: 7px 10px; border-bottom: 1px solid #F1F5F9; color: #334155; }');
-    html.writeln('tr:nth-child(even) td { background: #FAFAFA; }');
+    html.writeln('tr:nth-child(even) td { background: #F8FAFC; }');
     html.writeln('.footer { margin-top: 24px; text-align: right; font-size: 10px; color: #94A3B8; }');
     html.writeln('</style>');
     html.writeln('</head><body>');
     html.writeln('<div class="header">');
-    html.writeln('  <div>');
-    html.writeln('    <h1 class="title">${type.label}</h1>');
-    html.writeln('    <div class="meta">Generated: ${DateTime.now().toLocal().toString().split(".")[0]} · Total Records: ${dataRows.length}</div>');
+    html.writeln('  <div class="brand">');
+    if (logoUri != null) {
+      html.writeln('    <img class="logo" src="$logoUri" alt="FuelTracks Logo" />');
+    }
+    html.writeln('    <div>');
+    html.writeln('      <h1 class="title">${type.label}</h1>');
+    html.writeln('      <div class="meta">Generated: ${DateTime.now().toLocal().toString().split(".")[0]} · Total Records: ${dataRows.length}</div>');
+    html.writeln('    </div>');
     html.writeln('  </div>');
     html.writeln('  <div class="badge">FuelTracks Fleet Management</div>');
     html.writeln('</div>');
