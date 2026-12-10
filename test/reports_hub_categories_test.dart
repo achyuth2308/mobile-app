@@ -96,6 +96,7 @@ void main() {
         expect(find.text('Overspeed Report'), findsOneWidget);
         expect(find.text('Engine On / Off'), findsOneWidget);
         expect(find.text('Vehicle Consolidated'), findsOneWidget);
+        expect(find.text('Day Report'), findsOneWidget);
 
         // Back to Categories
         await tester.tap(find.byIcon(Icons.arrow_back_rounded));
@@ -124,6 +125,21 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(find.text('Non-Sensor Fuel Report'), findsOneWidget);
         expect(find.text('Manual Fuel Entry'), findsOneWidget);
+
+        // Back to Categories
+        await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+        await tester.pumpAndSettle();
+
+        // 4. Tap Trips Reports (Day Report moved out; Full Day Trips removed)
+        await tester.ensureVisible(find.text('Trips Reports'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Trips Reports'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Automated Trips'), findsOneWidget);
+        expect(find.text('Geofence Trips'), findsOneWidget);
+        expect(find.text('Full Day Trips'), findsNothing);
+        expect(find.text('Day Report'), findsNothing);
       },
     );
   }
@@ -145,6 +161,68 @@ void main() {
       expect(find.text('Fuel Reports'), findsNothing);
       expect(find.text('Non-Sensor Fuel Reports'), findsOneWidget);
       expect(find.text('Trips Reports'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Day Report, Vehicle Consolidated & Fuel Consolidated default to yesterday in date picker',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(412, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final DateTime now = DateTime.now();
+      final DateTime yesterday = now.subtract(const Duration(days: 1));
+      String fmt(DateTime d) =>
+          '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+      final String todayStr = fmt(now);
+      final String yesterdayStr = fmt(yesterday);
+
+      await tester.pumpWidget(buildHub(<Vehicle>[sensorVehicle], width: 412));
+      await tester.pumpAndSettle();
+
+      // Open General Reports
+      await tester.tap(find.text('General Reports'));
+      await tester.pumpAndSettle();
+
+      // 1. Idle Report defaults to Today
+      await tester.tap(find.text('Idle Report'));
+      await tester.pumpAndSettle();
+      expect(find.text(todayStr), findsNWidgets(2));
+      await tester.tapAt(const Offset(10, 10)); // dismiss barrier
+      await tester.pumpAndSettle();
+
+      // 2. Day Report defaults to Yesterday
+      await tester.ensureVisible(find.text('Day Report'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Day Report'));
+      await tester.pumpAndSettle();
+      expect(find.text(yesterdayStr), findsNWidgets(2));
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      // 3. Vehicle Consolidated defaults to Yesterday
+      await tester.ensureVisible(find.text('Vehicle Consolidated'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Vehicle Consolidated'));
+      await tester.pumpAndSettle();
+      expect(find.text(yesterdayStr), findsNWidgets(2));
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      // Back to Categories -> Fuel Reports -> Fuel Consolidated Report defaults to Yesterday
+      await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Fuel Reports'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Fuel Consolidated Report'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Fuel Consolidated Report'));
+      await tester.pumpAndSettle();
+      expect(find.text(yesterdayStr), findsNWidgets(2));
     },
   );
 }

@@ -176,7 +176,34 @@ class _FuelFilterSheetState extends State<FuelFilterSheet> {
                                 lastDate: DateTime.now(),
                               );
                               if (picked != null) {
-                                setState(() => _startDate = picked);
+                                setState(() {
+                                  final bool wasSingleDay =
+                                      _startDate.year == _endDate.year &&
+                                          _startDate.month == _endDate.month &&
+                                          _startDate.day == _endDate.day;
+                                  _startDate = DateTime(
+                                    picked.year,
+                                    picked.month,
+                                    picked.day,
+                                    _startTime.hour,
+                                    _startTime.minute,
+                                  );
+                                  final DateTime startDay = DateTime(
+                                      picked.year, picked.month, picked.day);
+                                  final DateTime endDay = DateTime(
+                                      _endDate.year,
+                                      _endDate.month,
+                                      _endDate.day);
+                                  if (wasSingleDay || startDay.isAfter(endDay)) {
+                                    _endDate = DateTime(
+                                      picked.year,
+                                      picked.month,
+                                      picked.day,
+                                      _endTime.hour,
+                                      _endTime.minute,
+                                    );
+                                  }
+                                });
                               }
                             },
                           ),
@@ -219,11 +246,27 @@ class _FuelFilterSheetState extends State<FuelFilterSheet> {
                             DateFormat('yyyy-MM-dd').format(_endDate),
                             Icons.calendar_today_rounded,
                             () async {
+                              final DateTime now = DateTime.now();
+                              final DateTime todayDay =
+                                  DateTime(now.year, now.month, now.day);
+                              final DateTime startDay = DateTime(_startDate.year,
+                                  _startDate.month, _startDate.day);
+                              final DateTime endDay = DateTime(
+                                  _endDate.year, _endDate.month, _endDate.day);
+                              final DateTime safeFirst = startDay.isAfter(todayDay)
+                                  ? todayDay
+                                  : startDay;
+                              final DateTime safeInitial =
+                                  endDay.isBefore(safeFirst)
+                                      ? safeFirst
+                                      : (endDay.isAfter(todayDay)
+                                          ? todayDay
+                                          : endDay);
                               final DateTime? picked = await showDatePicker(
                                 context: context,
-                                initialDate: _endDate,
-                                firstDate: _startDate,
-                                lastDate: DateTime.now(),
+                                initialDate: safeInitial,
+                                firstDate: safeFirst,
+                                lastDate: todayDay,
                               );
                               if (picked != null) {
                                 setState(() => _endDate = picked);

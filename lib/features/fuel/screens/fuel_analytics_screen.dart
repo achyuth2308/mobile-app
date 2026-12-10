@@ -359,6 +359,7 @@ class FuelAnalyticsScreen extends ConsumerWidget {
                       backendDistance: summary.tripDistance,
                       movingHours: summary.movingHours,
                       idleHours: summary.idleHours,
+                      engineOnHours: summary.effectiveEngineHours,
                       maxSpeed: summary.maxSpeed,
                       avgSpeed: summary.avgSpeed,
                       tankSize: activeTankCap,
@@ -620,6 +621,8 @@ class FuelAnalyticsScreen extends ConsumerWidget {
 
                       FuelAnalyticsChart(
                         points: chartPoints,
+                        startDate: state.startDate,
+                        endDate: state.endDate,
                         height: heroGraphHeight,
                         showFilteredFuel: state.showFilteredFuel,
                         showSpeed: state.showSpeed,
@@ -808,33 +811,31 @@ class FuelAnalyticsScreen extends ConsumerWidget {
                       Builder(
                         builder: (BuildContext context) {
                           final bool isMachine = _isMachineAsset(currentVehicle);
-                          final double engineHours =
-                              activeSummary.movingHours + activeSummary.idleHours;
-                          final double lphVal =
-                              (activeSummary.totalFuelConsumed > 0 &&
-                                      engineHours > 0)
-                                  ? (activeSummary.totalFuelConsumed /
-                                      engineHours)
-                                  : 0.0;
+                          final double lphVal = activeSummary.burnRateLph;
                           final double kmplVal = activeSummary.mileageKmpl;
 
-                          return _summaryRow(
-                            icon: isMachine
-                                ? Icons.local_fire_department_rounded
-                                : Icons.speed_rounded,
-                            iconColor: isMachine
-                                ? const Color(0xFFEA580C)
-                                : const Color(0xFF0284C7),
-                            label: isMachine
-                                ? 'Burn Rate (LPH)'
-                                : 'Mileage (KMPL)',
-                            value: isMachine
-                                ? (lphVal > 0
+                          return Column(
+                            children: [
+                              if (!isMachine || kmplVal > 0) ...[
+                                _summaryRow(
+                                  icon: Icons.speed_rounded,
+                                  iconColor: const Color(0xFF0284C7),
+                                  label: 'Mileage (KMPL)',
+                                  value: kmplVal > 0
+                                      ? '${kmplVal.toStringAsFixed(2)} km/L'
+                                      : '—',
+                                ),
+                                const SizedBox(height: 14),
+                              ],
+                              _summaryRow(
+                                icon: Icons.local_fire_department_rounded,
+                                iconColor: const Color(0xFFEA580C),
+                                label: 'Burn Rate (LPH)',
+                                value: lphVal > 0
                                     ? '${lphVal.toStringAsFixed(2)} L/hr'
-                                    : '—')
-                                : (kmplVal > 0
-                                    ? '${kmplVal.toStringAsFixed(2)} km/L'
-                                    : '—'),
+                                    : '—',
+                              ),
+                            ],
                           );
                         },
                       ),
@@ -967,15 +968,19 @@ class FuelAnalyticsScreen extends ConsumerWidget {
       children: [
         Icon(icon, color: iconColor, size: 19),
         const SizedBox(width: 10),
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 13.5,
-            fontWeight: FontWeight.w600,
-            color: Color(0xFF475569),
+        Expanded(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF475569),
+            ),
           ),
         ),
-        const Spacer(),
+        const SizedBox(width: 8),
         Text(
           value,
           style: TextStyle(

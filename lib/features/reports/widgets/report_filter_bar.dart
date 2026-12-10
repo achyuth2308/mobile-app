@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/models/geofence.dart';
@@ -30,6 +31,8 @@ class ReportFilterBar extends ConsumerWidget {
     this.geofences = const <Geofence>[],
     this.speedLimit,
     this.onSpeedLimitChanged,
+    this.minIdleMinutes = 4,
+    this.onMinIdleMinutesChanged,
     super.key,
   });
 
@@ -54,13 +57,15 @@ class ReportFilterBar extends ConsumerWidget {
   final List<Geofence> geofences;
   final int? speedLimit;
   final ValueChanged<int>? onSpeedLimitChanged;
+  final int minIdleMinutes;
+  final ValueChanged<int>? onMinIdleMinutesChanged;
 
   String _shortReportTitle(ReportType t) {
     switch (t) {
       case ReportType.trip:
         return 'Trips';
       case ReportType.dailyTrip:
-        return 'Full Day';
+        return 'Day Report';
       case ReportType.stoppages:
         return 'Stoppages';
       case ReportType.idle:
@@ -907,6 +912,15 @@ class ReportFilterBar extends ConsumerWidget {
             ),
           ],
 
+          // Idle Minimum Duration Filter (Default 4 mins, user-editable)
+          if (type == ReportType.idle) ...<Widget>[
+            _IdleMinDurationControl(
+              minIdleMinutes: minIdleMinutes,
+              onChanged: onMinIdleMinutesChanged,
+            ),
+            const SizedBox(height: 14),
+          ],
+
           // Vehicle Selection Dropdown
           () {
             final String? selectedValue = (vehicleId != null &&
@@ -1084,6 +1098,196 @@ class ReportFilterBar extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _IdleMinDurationControl extends StatefulWidget {
+  const _IdleMinDurationControl({
+    required this.minIdleMinutes,
+    required this.onChanged,
+  });
+
+  final int minIdleMinutes;
+  final ValueChanged<int>? onChanged;
+
+  @override
+  State<_IdleMinDurationControl> createState() =>
+      _IdleMinDurationControlState();
+}
+
+class _IdleMinDurationControlState extends State<_IdleMinDurationControl> {
+  static const List<int> _presets = <int>[1, 2, 4, 5, 10, 15, 30];
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.minIdleMinutes.toString());
+  }
+
+  @override
+  void didUpdateWidget(covariant _IdleMinDurationControl oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.minIdleMinutes != widget.minIdleMinutes &&
+        _controller.text.trim() != widget.minIdleMinutes.toString()) {
+      _controller.text = widget.minIdleMinutes.toString();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _applyCustom() {
+    final int? parsed = int.tryParse(_controller.text.trim());
+    if (parsed == null || parsed < 1) {
+      _controller.text = widget.minIdleMinutes.toString();
+      return;
+    }
+    final int clamped = parsed.clamp(1, 1440);
+    _controller.text = clamped.toString();
+    widget.onChanged?.call(clamped);
+    FocusScope.of(context).unfocus();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        const Row(
+          children: <Widget>[
+            Icon(Icons.timelapse_rounded, size: 14, color: Color(0xFFD97706)),
+            SizedBox(width: 6),
+            Text(
+              'MIN IDLE DURATION (MINS)',
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w800,
+                color: Color(0xFF64748B),
+                letterSpacing: 0.5,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: _presets.map((int mins) {
+            final bool selected = widget.minIdleMinutes == mins;
+            return InkWell(
+              onTap: () {
+                _controller.text = mins.toString();
+                widget.onChanged?.call(mins);
+              },
+              borderRadius: BorderRadius.circular(16),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 140),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: selected
+                      ? const Color(0xFFD97706)
+                      : const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: selected
+                        ? const Color(0xFFD97706)
+                        : const Color(0xFFE2E8F0),
+                  ),
+                ),
+                child: Text(
+                  '${mins}m',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: selected ? Colors.white : const Color(0xFF334155),
+                  ),
+                ),
+              ),
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 8),
+        Container(
+          height: 44,
+          decoration: BoxDecoration(
+            color: const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Row(
+            children: <Widget>[
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 12),
+                child: Icon(Icons.edit_rounded,
+                    size: 16, color: Color(0xFFD97706)),
+              ),
+              Expanded(
+                child: TextField(
+                  controller: _controller,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: <TextInputFormatter>[
+                    FilteringTextInputFormatter.digitsOnly,
+                  ],
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => _applyCustom(),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF0F172A),
+                  ),
+                  decoration: const InputDecoration(
+                    hintText: 'Custom minutes (e.g. 4)',
+                    hintStyle:
+                        TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
+                    border: InputBorder.none,
+                    isDense: true,
+                    contentPadding: EdgeInsets.symmetric(vertical: 12),
+                  ),
+                ),
+              ),
+              const Text(
+                'mins',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF64748B),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: InkWell(
+                  onTap: _applyCustom,
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF3C7),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: const Color(0xFFFDE68A)),
+                    ),
+                    child: const Text(
+                      'Apply',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFFB45309),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

@@ -72,7 +72,7 @@ extension ReportTypeX on ReportType {
         ReportType.manualTrip => 'Manual Trips',
         ReportType.geofenceTransit => 'Geofence Trips',
         ReportType.geofenceSinglePlace => 'Single Place Activity',
-        ReportType.dailyTrip => 'Full Day Trips',
+        ReportType.dailyTrip => 'Day Report',
         ReportType.nonSensorFuel => 'Non-Sensor Fuel Report',
       };
 
@@ -610,6 +610,8 @@ class ReportRow extends Equatable {
         'refilledLiters',
         'refill_qty',
         'refillQty',
+        // /api/reports/fuel-refill returns each event as { liters, startFuel, endFuel, ... }
+        'liters',
       ]) ?? filling;
   double? get theft => asDoubleOrNull(raw, <String>[
         'total_theft',

@@ -15,6 +15,7 @@ class EventCardReportView extends StatefulWidget {
     required this.startDate,
     required this.endDate,
     required this.isIdle,
+    this.onSetGeofence,
     super.key,
   });
 
@@ -22,6 +23,7 @@ class EventCardReportView extends StatefulWidget {
   final DateTime startDate;
   final DateTime endDate;
   final bool isIdle;
+  final void Function(ReportRow row)? onSetGeofence;
 
   @override
   State<EventCardReportView> createState() => _EventCardReportViewState();
@@ -37,8 +39,6 @@ class _EventCardReportViewState extends State<EventCardReportView> {
       widget.isIdle ? const Color(0xFFFEF3C7) : const Color(0xFFF1F5F9);
   Color get _badgeBorder =>
       widget.isIdle ? const Color(0xFFFDE68A) : const Color(0xFFE2E8F0);
-  Color get _iconCircleBg =>
-      widget.isIdle ? const Color(0xFFFEF3C7) : const Color(0xFFF1F5F9);
   String get _tag => widget.isIdle ? 'Idle' : 'Stoppage';
 
   String _formatDurationH(int totalSeconds) {
@@ -264,42 +264,50 @@ class _EventCardReportViewState extends State<EventCardReportView> {
                       const SizedBox(height: 14),
 
                       // Metric Row: Counts & Total Duration
-                      Row(
+                      Wrap(
+                        spacing: 24,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          // Event count
-                          Icon(
-                            widget.isIdle
-                                ? Icons.directions_car_rounded
-                                : Icons.pause_circle_rounded,
-                            size: 20,
-                            color: _accentColor,
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                widget.isIdle
+                                    ? Icons.directions_car_rounded
+                                    : Icons.pause_circle_rounded,
+                                size: 20,
+                                color: _accentColor,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                '${vehicleRows.length} $_tag(s)',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: isDark ? Colors.white : _accentColor,
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(width: 8),
-                          Text(
-                            '${vehicleRows.length} $_tag(s)',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w800,
-                              color: isDark ? Colors.white : _accentColor,
-                            ),
-                          ),
-
-                          const SizedBox(width: 24),
-
-                          // Total duration
-                          Icon(
-                            Icons.hourglass_bottom_rounded,
-                            size: 20,
-                            color: _accentColor,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            _formatDurationH(totalDuration),
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w800,
-                              color: isDark ? Colors.white : _accentColor,
-                            ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.hourglass_bottom_rounded,
+                                size: 20,
+                                color: _accentColor,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                _formatDurationH(totalDuration),
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: isDark ? Colors.white : _accentColor,
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -321,20 +329,31 @@ class _EventCardReportViewState extends State<EventCardReportView> {
                             color: isDark ? const Color(0xFFF472B6) : const Color(0xFFBE185D),
                           ),
                           const SizedBox(width: 8),
-                          Text(
-                            'Longest $_tag ',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w500,
-                              color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
-                            ),
-                          ),
-                          Text(
-                            _formatDurationH(longestDuration),
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w800,
-                              color: isDark ? Colors.white : const Color(0xFF0F172A),
+                          Flexible(
+                            child: Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  'Longest $_tag ',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: isDark
+                                        ? const Color(0xFF94A3B8)
+                                        : const Color(0xFF64748B),
+                                  ),
+                                ),
+                                Text(
+                                  _formatDurationH(longestDuration),
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                    color: isDark
+                                        ? Colors.white
+                                        : const Color(0xFF0F172A),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ],
@@ -599,12 +618,16 @@ class _EventCardReportViewState extends State<EventCardReportView> {
                             ),
                           ),
                           const SizedBox(width: 6),
-                          Text(
-                            _formatDateTime(row.startTime),
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: isDark ? const Color(0xFFCBD5E1) : const Color(0xFF475569),
+                          Flexible(
+                            child: Text(
+                              _formatDateTime(row.startTime),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: isDark
+                                    ? const Color(0xFFCBD5E1)
+                                    : const Color(0xFF475569),
+                              ),
                             ),
                           ),
                         ],
@@ -623,18 +646,59 @@ class _EventCardReportViewState extends State<EventCardReportView> {
                             ),
                           ),
                           const SizedBox(width: 6),
-                          Text(
-                            _formatDateTime(row.endTime),
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: isDark ? const Color(0xFFCBD5E1) : const Color(0xFF475569),
+                          Flexible(
+                            child: Text(
+                              _formatDateTime(row.endTime),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: isDark
+                                    ? const Color(0xFFCBD5E1)
+                                    : const Color(0xFF475569),
+                              ),
                             ),
                           ),
                         ],
                       ),
                     ],
                   ),
+                  if (!widget.isIdle && widget.onSetGeofence != null) ...[
+                    const SizedBox(height: 12),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: OutlinedButton.icon(
+                        onPressed: () => widget.onSetGeofence!(row),
+                        icon: const Icon(Icons.fence_rounded, size: 15),
+                        label: const Text(
+                          'Set Geofence',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFF0F766E),
+                          backgroundColor: isDark
+                              ? const Color(0xFF0D9488).withValues(alpha: 0.14)
+                              : const Color(0xFFF0FDFA),
+                          side: BorderSide(
+                            color: isDark
+                                ? const Color(0xFF14B8A6).withValues(alpha: 0.45)
+                                : const Color(0xFF99F6E4),
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 7,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

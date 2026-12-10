@@ -99,7 +99,9 @@ Future<void> main() async {
         errorStr.contains('Cannot hit test a render box')) {
       return true;
     }
-    if (!kIsWeb) {
+    if (kIsWeb) {
+      debugPrint('[main] Unhandled Web error: $error\n$stack');
+    } else {
       CrashReporter.recordError(
         error,
         stack,
@@ -157,10 +159,11 @@ class _FuelTracksAppState extends ConsumerState<FuelTracksApp> {
 
   Future<void> _initPush() async {
     if (kIsWeb) {
-      debugPrint('[main] Skipping push notifications on Web (no Firebase config)');
+      debugPrint(
+          '[main] Skipping push notifications on Web (no Firebase config)');
       return;
     }
-    
+
     try {
       final PushService push = PushService(
         onTokenRefresh: (String token) async {
@@ -197,7 +200,11 @@ class _FuelTracksAppState extends ConsumerState<FuelTracksApp> {
             'tow' ||
             'power_cut' =>
               prefs.sos,
-            'theft' || 'theft_alarm' || 'safety_park' || 'tamper' => prefs.theft,
+            'theft' ||
+            'theft_alarm' ||
+            'safety_park' ||
+            'tamper' =>
+              prefs.theft,
             'overspeed' || 'overspeeding' => prefs.overspeed,
             'geofence_enter' ||
             'geofenceenter' ||
@@ -215,7 +222,11 @@ class _FuelTracksAppState extends ConsumerState<FuelTracksApp> {
             'idle' ||
             'stoppage' =>
               prefs.ignition,
-            'harsh_braking' || 'harsh_acceleration' || 'harsh_driving' || 'harsh' => false,
+            'harsh_braking' ||
+            'harsh_acceleration' ||
+            'harsh_driving' ||
+            'harsh' =>
+              false,
             _ => false,
           };
         },
@@ -241,7 +252,10 @@ class _FuelTracksAppState extends ConsumerState<FuelTracksApp> {
 
   void _handleNotificationTap(Map<String, dynamic> data) {
     if (!mounted) return;
-    final String type = (data['type'] ?? data['alertType'] ?? data['alert_type'] ?? '').toString().toLowerCase();
+    final String type =
+        (data['type'] ?? data['alertType'] ?? data['alert_type'] ?? '')
+            .toString()
+            .toLowerCase();
     final bool isTheft = data['isTheft'] == 'true' ||
         data['isTheft'] == true ||
         type == 'safety_park' ||
@@ -275,7 +289,10 @@ class _FuelTracksAppState extends ConsumerState<FuelTracksApp> {
   }
 
   void _handleForegroundMessage(Map<String, dynamic> data) {
-    final String type = (data['type'] ?? data['alertType'] ?? data['alert_type'] ?? '').toString().toLowerCase();
+    final String type =
+        (data['type'] ?? data['alertType'] ?? data['alert_type'] ?? '')
+            .toString()
+            .toLowerCase();
     final bool isTheft = data['isTheft'] == 'true' ||
         data['isTheft'] == true ||
         type == 'safety_park' ||

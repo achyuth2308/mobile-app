@@ -43,15 +43,6 @@ const List<ReportTabMeta> kReportTabs = <ReportTabMeta>[
     bg: Color(0xFFEFF6FF),
   ),
   ReportTabMeta(
-    type: ReportType.dailyTrip,
-    category: ReportCategory.trips,
-    title: 'Full Day Trips',
-    description: '24-hour operational cycle and daily journey breakdown',
-    icon: Icons.route_rounded,
-    color: Color(0xFF2563EB),
-    bg: Color(0xFFEFF6FF),
-  ),
-  ReportTabMeta(
     type: ReportType.geofenceTransit,
     category: ReportCategory.trips,
     title: 'Geofence Trips',
@@ -71,6 +62,15 @@ const List<ReportTabMeta> kReportTabs = <ReportTabMeta>[
   ),
 
   // ACTIVITY & STOPS CATEGORY
+  ReportTabMeta(
+    type: ReportType.dailyTrip,
+    category: ReportCategory.activity,
+    title: 'Day Report',
+    description: '24-hour operational cycle and daily journey breakdown',
+    icon: Icons.route_rounded,
+    color: Color(0xFFD97706),
+    bg: Color(0xFFFEF3C7),
+  ),
   ReportTabMeta(
     type: ReportType.stoppages,
     category: ReportCategory.activity,

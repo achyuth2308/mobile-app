@@ -3308,14 +3308,14 @@ class _PlaybackFloatingCardState extends State<_PlaybackFloatingCard> {
                           color: const Color.fromRGBO(0, 0, 0, 0.12),
                         ),
                         const SizedBox(width: 10),
-                        // Total Day Distance Metric (Matching Web "Total Dist: X.XX Kms")
+                        // Live Covered / Today's Distance Metric next to speed
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
                             children: <Widget>[
                               Text(
-                                '${widget.totalDistKm.toStringAsFixed(2)} km',
+                                '${widget.distKm.toStringAsFixed(2)} km',
                                 style: const TextStyle(
                                   fontSize: 13.5,
                                   fontWeight: FontWeight.bold,
@@ -3325,7 +3325,7 @@ class _PlaybackFloatingCardState extends State<_PlaybackFloatingCard> {
                               ),
                               const SizedBox(height: 2),
                               const Text(
-                                'Total Dist',
+                                "Today's Dist",
                                 style: TextStyle(
                                   fontSize: 10.5,
                                   fontWeight: FontWeight.w600,
@@ -3377,7 +3377,7 @@ class _PlaybackFloatingCardState extends State<_PlaybackFloatingCard> {
                       ],
                     ),
                     const SizedBox(height: 6),
-                    // Vehicle Info
+                    // Bottom line: Total Distance below address
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: <Widget>[
@@ -3389,9 +3389,7 @@ class _PlaybackFloatingCardState extends State<_PlaybackFloatingCard> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            widget.hasStarted && widget.distKm > 0.05
-                                ? 'Covered: ${widget.distKm.toStringAsFixed(2)} / ${widget.totalDistKm.toStringAsFixed(2)} km  •  ${widget.totalStoppageCount} stops'
-                                : 'Total: ${widget.totalDistKm.toStringAsFixed(2)} km  •  ${widget.totalStoppageCount} stops  •  ${widget.totalOverspeedCount} overspeeds',
+                            'Total Dist: ${widget.totalDistKm.toStringAsFixed(2)} km  •  ${widget.totalStoppageCount} stops${(!widget.hasStarted || widget.distKm <= 0.05) ? '  •  ${widget.totalOverspeedCount} overspeeds' : ''}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(

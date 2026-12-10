@@ -1033,7 +1033,7 @@ class _VehicleStatusCardState extends ConsumerState<_VehicleStatusCard>
                           ),
                         ],
                       ),
-                      if (vehicle.hasHardwareFuelSensor || vehicle.fuelLevel != null) ...[
+                      if (vehicle.shouldDisplayAsFuelLevel) ...[
                         const SizedBox(height: 6),
                         Builder(
                           builder: (BuildContext context) {

@@ -18,6 +18,8 @@ import '../models/fuel_telemetry_point.dart';
 class FuelAnalyticsChart extends StatefulWidget {
   const FuelAnalyticsChart({
     required this.points,
+    this.startDate,
+    this.endDate,
     this.height = 260.0,
     this.showFilteredFuel = true,
     this.showSpeed = false,
@@ -31,6 +33,8 @@ class FuelAnalyticsChart extends StatefulWidget {
   });
 
   final List<FuelTelemetryPoint> points;
+  final DateTime? startDate;
+  final DateTime? endDate;
   final double height;
   final bool showFilteredFuel;
   final bool showSpeed;
@@ -213,22 +217,97 @@ class _FuelAnalyticsChartState extends State<FuelAnalyticsChart> {
       );
     }
 
-    // 1. Sample dense telemetry to ~160 points for rich, smooth 24h timeline
-    final List<FuelTelemetryPoint> displayPoints;
-    if (widget.points.length > 180) {
-      final double step = (widget.points.length - 1) / 160.0;
-      final List<FuelTelemetryPoint> sampled = <FuelTelemetryPoint>[];
-      for (int i = 0; i < 160; i++) {
-        final int idx = (i * step).round().clamp(0, widget.points.length - 1);
-        sampled.add(widget.points[idx]);
-      }
-      if (sampled.last != widget.points.last) {
-        sampled.add(widget.points.last);
-      }
-      displayPoints = sampled;
-    } else {
-      displayPoints = widget.points;
-    }
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        // 0. Establish true clock-time axis (hours from midnight of start day)
+        final DateTime rawStart = widget.startDate ?? widget.points.first.timestamp;
+        final DateTime origin =
+            DateTime(rawStart.year, rawStart.month, rawStart.day, 0, 0, 0);
+        final DateTime rawEnd = widget.endDate ?? widget.points.last.timestamp;
+
+        double hourFromOrigin(DateTime t) =>
+            (t.difference(origin).inSeconds / 3600.0).clamp(0.0, 24.0 * 366);
+
+        final double firstPtHour = hourFromOrigin(widget.points.first.timestamp);
+        final double lastPtHour = hourFromOrigin(widget.points.last.timestamp);
+        final double rawStartHour = hourFromOrigin(rawStart);
+        final double rawEndHour = hourFromOrigin(rawEnd);
+
+        final double minHour =
+            min(firstPtHour.floorToDouble(), rawStartHour.floorToDouble());
+        final double rawMaxHour = max(lastPtHour, rawEndHour);
+        final double maxHour = max(
+          minHour + 1.0,
+          rawMaxHour.ceilToDouble(),
+        );
+        final double spanHours = max(1.0, maxHour - minHour);
+
+        // 1. Time-bucket sampling so dense driving & sparse parked intervals preserve true clock scale
+        final List<FuelTelemetryPoint> displayPoints;
+        if (widget.points.length > 220) {
+          const int targetBuckets = 180;
+          final Map<int, FuelTelemetryPoint> bucketBest =
+              <int, FuelTelemetryPoint>{};
+          for (final FuelTelemetryPoint cand in widget.points) {
+            final double h = hourFromOrigin(cand.timestamp);
+            final int b = (((h - minHour) / spanHours) * targetBuckets)
+                .floor()
+                .clamp(0, targetBuckets - 1);
+            final FuelTelemetryPoint? existing = bucketBest[b];
+            if (existing == null ||
+                cand.speed > existing.speed ||
+                (cand.ignition && !existing.ignition && existing.speed <= 0)) {
+              bucketBest[b] = cand;
+            }
+          }
+          final List<int> sortedKeys = bucketBest.keys.toList()..sort();
+          final List<FuelTelemetryPoint> sampled = <FuelTelemetryPoint>[
+            widget.points.first,
+            for (final int k in sortedKeys)
+              if (bucketBest[k] != widget.points.first &&
+                  bucketBest[k] != widget.points.last)
+                bucketBest[k]!,
+          ];
+          if (sampled.last != widget.points.last) {
+            sampled.add(widget.points.last);
+          }
+          displayPoints = sampled;
+        } else {
+          displayPoints = widget.points;
+        }
+
+        // Compute monotonic clock-hour X coordinates and normalized fractions (0..1)
+        final List<double> displayHours = <double>[];
+        final List<double> displayFractions = <double>[];
+        double prevHour = minHour;
+        for (int i = 0; i < displayPoints.length; i++) {
+          double h = hourFromOrigin(displayPoints[i].timestamp)
+              .clamp(minHour, maxHour);
+          if (h < prevHour) h = prevHour;
+          prevHour = h;
+          displayHours.add(h);
+          displayFractions.add(((h - minHour) / spanHours).clamp(0.0, 1.0));
+        }
+
+        double xFractionForTime(DateTime t) {
+          final double h = hourFromOrigin(t).clamp(minHour, maxHour);
+          return ((h - minHour) / spanHours).clamp(0.0, 1.0);
+        }
+
+        int nearestPointIndexForTapX(double tapX, double totalWidth) {
+          final double targetFrac = (tapX / totalWidth).clamp(0.0, 1.0);
+          final double targetHour = minHour + (targetFrac * spanHours);
+          int best = 0;
+          double minDiff = double.infinity;
+          for (int i = 0; i < displayHours.length; i++) {
+            final double diff = (displayHours[i] - targetHour).abs();
+            if (diff < minDiff) {
+              minDiff = diff;
+              best = i;
+            }
+          }
+          return best;
+        }
 
     // 2. Find first valid fuel reading to forward-fill overnight parked periods
     double firstValidFuel = 0.0;
@@ -273,12 +352,14 @@ class _FuelAnalyticsChartState extends State<FuelAnalyticsChart> {
     final List<FlSpot> speedSpots = <FlSpot>[];
     final List<FlSpot> engineSpots = <FlSpot>[];
 
-    final double engineOnY = plotMinFuel + (0.05 * (plotMaxFuel - plotMinFuel));
+    final double engineOnY = plotMinFuel + (0.12 * (plotMaxFuel - plotMinFuel));
+    final double engineOffY = plotMinFuel + (0.012 * (plotMaxFuel - plotMinFuel));
+    final double speedZeroY = plotMinFuel + (0.008 * (plotMaxFuel - plotMinFuel));
     double lastKnownFuel = firstValidFuel;
 
     for (int i = 0; i < displayPoints.length; i++) {
       final FuelTelemetryPoint pt = displayPoints[i];
-      final double x = i.toDouble();
+      final double x = displayHours[i];
 
       // Fuel (Smooth Area) - forward filled so overnight parking stays flat at startFuel
       if (widget.showFilteredFuel) {
@@ -294,25 +375,41 @@ class _FuelAnalyticsChartState extends State<FuelAnalyticsChart> {
       // Speed (Orange line mapped to Right Y-Axis scale)
       if (widget.showSpeed) {
         final double speedFraction = (pt.speed / plotMaxSpeed).clamp(0.0, 1.0);
-        final double speedY =
-            plotMinFuel + (speedFraction * (plotMaxFuel - plotMinFuel));
+        final double speedY = pt.speed <= 0
+            ? speedZeroY
+            : plotMinFuel + (speedFraction * (plotMaxFuel - plotMinFuel));
         speedSpots.add(FlSpot(x, speedY));
       }
 
-      // Engine Ignition (Yellow bottom step line: elevated when ON, baseline when OFF)
+      // Engine Ignition (Yellow step line: elevated clearly when ON, slightly above 0 axis when OFF)
       if (widget.showEngine) {
-        final double eY = pt.ignition ? engineOnY : plotMinFuel;
+        final double eY = pt.ignition ? engineOnY : engineOffY;
         engineSpots.add(FlSpot(x, eY));
       }
     }
 
-    final double maxX = (displayPoints.length - 1).toDouble();
-    // Base width: generous ~12px per spot, minimum 1300px
-    _baseContentWidth = max(1300.0, displayPoints.length * 12.0);
-    // Dynamic canvas width scaled by horizontal zoom factor (1.0x to 6.0x)
+    final double axisWidths = 26.0 + (widget.showSpeed ? 32.0 : 0.0);
+    final double availableWidth = max(240.0, constraints.maxWidth - axisWidths);
+    final bool isMultiDay = spanHours > 24.0;
+    final double bottomReservedSize = isMultiDay ? 40.0 : 26.0;
+    // Single-day (<= 24h) reserves 38px/hour for "0:00, 1:00..."; multi-day reserves 168px/day (~7px/hr) for scrollable "dd MMM / HH:00" ticks.
+    final double minHourWidth =
+        !isMultiDay ? spanHours * 38.0 : (spanHours / 24.0) * 168.0;
+    _baseContentWidth = max(availableWidth, minHourWidth);
     final double chartContentWidth = _baseContentWidth * _scale;
-    final double timeInterval = max(1.0, maxX / (12.0 * min(_scale, 2.5)));
-    final double plotAreaHeight = widget.height - 28.0;
+    final double pxPerHour = chartContentWidth / spanHours;
+    int hourStep = 1;
+    if (isMultiDay) {
+      for (final int candidate in <int>[1, 2, 3, 4, 6, 12, 24]) {
+        if (pxPerHour * candidate >= 56.0) {
+          hourStep = candidate;
+          break;
+        }
+        hourStep = 24;
+      }
+    }
+    final double timeInterval = hourStep.toDouble();
+    final double plotAreaHeight = widget.height - (bottomReservedSize + 2.0);
 
     // Detect refuel & theft event markers for the chart
     final List<_ChartEventMarker> eventMarkers = <_ChartEventMarker>[];
@@ -404,20 +501,8 @@ class _FuelAnalyticsChartState extends State<FuelAnalyticsChart> {
       }
     }
 
-    // Construct the chart bars
+    // Construct the chart bars (draw Fuel area in the back, then Engine, then Speed on top)
     final List<LineChartBarData> bars = <LineChartBarData>[];
-
-    if (widget.showEngine && engineSpots.isNotEmpty) {
-      bars.add(
-        LineChartBarData(
-          spots: engineSpots,
-          isCurved: false,
-          color: const Color(0xFFEAB308), // Sun Yellow
-          barWidth: 2.4,
-          dotData: const FlDotData(show: false),
-        ),
-      );
-    }
 
     if (widget.showFilteredFuel && filteredFuelSpots.isNotEmpty) {
       bars.add(
@@ -444,13 +529,29 @@ class _FuelAnalyticsChartState extends State<FuelAnalyticsChart> {
       );
     }
 
+    if (widget.showEngine && engineSpots.isNotEmpty) {
+      bars.add(
+        LineChartBarData(
+          spots: engineSpots,
+          isCurved: false,
+          color: const Color(0xFFEAB308), // Sun Yellow
+          barWidth: 2.6,
+          dotData: const FlDotData(show: false),
+          belowBarData: BarAreaData(
+            show: true,
+            color: const Color(0xFFFACC15).withValues(alpha: 0.16),
+          ),
+        ),
+      );
+    }
+
     if (widget.showSpeed && speedSpots.isNotEmpty) {
       bars.add(
         LineChartBarData(
           spots: speedSpots,
           isCurved: false,
           color: const Color(0xFFEA580C), // Vibrant Orange
-          barWidth: 1.8,
+          barWidth: 2.2,
           dotData: const FlDotData(show: false),
         ),
       );
@@ -471,8 +572,7 @@ class _FuelAnalyticsChartState extends State<FuelAnalyticsChart> {
           : selectedPt.displayFuel;
       selectedFuel = rawFuel > 0 ? rawFuel : lastKnownFuel;
 
-      spotX = (_selectedPointIdx! / max(1, displayPoints.length - 1)) *
-          chartContentWidth;
+      spotX = displayFractions[_selectedPointIdx!] * chartContentWidth;
       final double fuelFraction =
           ((selectedFuel - plotMinFuel) / (plotMaxFuel - plotMinFuel))
               .clamp(0.0, 1.0);
@@ -498,7 +598,10 @@ class _FuelAnalyticsChartState extends State<FuelAnalyticsChart> {
       }
 
       final double idealLeft = spotX - (bubbleWidth / 2);
-      tooltipLeft = idealLeft.clamp(4.0, chartContentWidth - bubbleWidth - 4.0);
+      tooltipLeft = idealLeft.clamp(
+        4.0,
+        max(4.0, chartContentWidth - bubbleWidth - 4.0),
+      );
       arrowXFraction = ((spotX - tooltipLeft) / bubbleWidth).clamp(0.12, 0.88);
     }
 
@@ -553,10 +656,10 @@ class _FuelAnalyticsChartState extends State<FuelAnalyticsChart> {
                         const AxisTitles(sideTitles: SideTitles(showTitles: false)),
                     topTitles:
                         const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                    bottomTitles: const AxisTitles(
+                    bottomTitles: AxisTitles(
                       sideTitles: SideTitles(
                         showTitles: true,
-                        reservedSize: 26,
+                        reservedSize: bottomReservedSize,
                         getTitlesWidget: _emptyTitleWidget,
                       ),
                     ),
@@ -600,11 +703,8 @@ class _FuelAnalyticsChartState extends State<FuelAnalyticsChart> {
                         (_scrollController.hasClients
                             ? _scrollController.offset
                             : 0.0);
-                    final double fraction =
-                        (tapX / chartContentWidth).clamp(0.0, 1.0);
-                    final int tappedIdx = (fraction * (displayPoints.length - 1))
-                        .round()
-                        .clamp(0, displayPoints.length - 1);
+                    final int tappedIdx =
+                        nearestPointIndexForTapX(tapX, chartContentWidth);
                     setState(() {
                       _selectedPointIdx =
                           (_selectedPointIdx == tappedIdx) ? null : tappedIdx;
@@ -616,12 +716,8 @@ class _FuelAnalyticsChartState extends State<FuelAnalyticsChart> {
                         (_scrollController.hasClients
                             ? _scrollController.offset
                             : 0.0);
-                    final double fraction =
-                        (dragX / chartContentWidth).clamp(0.0, 1.0);
                     final int scrubbedIdx =
-                        (fraction * (displayPoints.length - 1))
-                            .round()
-                            .clamp(0, displayPoints.length - 1);
+                        nearestPointIndexForTapX(dragX, chartContentWidth);
                     if (_selectedPointIdx != scrubbedIdx) {
                       setState(() {
                         _selectedPointIdx = scrubbedIdx;
@@ -650,8 +746,8 @@ class _FuelAnalyticsChartState extends State<FuelAnalyticsChart> {
                             // Base Chart Lines & Area Fill
                             LineChart(
                               LineChartData(
-                                minX: 0,
-                                maxX: max(1, maxX),
+                                minX: minHour,
+                                maxX: maxHour,
                                 minY: plotMinFuel,
                                 maxY: plotMaxFuel,
                                 lineTouchData: const LineTouchData(enabled: false),
@@ -664,10 +760,19 @@ class _FuelAnalyticsChartState extends State<FuelAnalyticsChart> {
                                     color: Color(0xFFE2E8F0),
                                     strokeWidth: 0.8,
                                   ),
-                                  getDrawingVerticalLine: (value) => const FlLine(
-                                    color: Color(0xFFE2E8F0),
-                                    strokeWidth: 0.8,
-                                  ),
+                                  getDrawingVerticalLine: (value) {
+                                    final bool isMidnightLine = isMultiDay &&
+                                        (value - value.roundToDouble()).abs() <
+                                            0.01 &&
+                                        value.round() % 24 == 0;
+                                    return FlLine(
+                                      color: isMidnightLine
+                                          ? const Color(0xFF94A3B8)
+                                              .withValues(alpha: 0.6)
+                                          : const Color(0xFFE2E8F0),
+                                      strokeWidth: isMidnightLine ? 1.1 : 0.8,
+                                    );
+                                  },
                                 ),
                                 borderData: FlBorderData(
                                   show: true,
@@ -695,30 +800,124 @@ class _FuelAnalyticsChartState extends State<FuelAnalyticsChart> {
                                   bottomTitles: AxisTitles(
                                     sideTitles: SideTitles(
                                       showTitles: true,
-                                      reservedSize: 26,
+                                      reservedSize: bottomReservedSize,
                                       interval: timeInterval,
                                       getTitlesWidget:
                                           (double value, TitleMeta meta) {
-                                        final int idx = value.round();
-                                        if (idx < 0 ||
-                                            idx >= displayPoints.length) {
+                                        if ((value - value.roundToDouble())
+                                                .abs() >
+                                            0.01) {
                                           return const SizedBox.shrink();
                                         }
-                                        final DateTime t =
-                                            displayPoints[idx].timestamp;
-                                        final String timeStr =
-                                            DateFormat('HH:mm').format(t);
+                                        final int hourTick = value.round();
+                                        final bool isAligned =
+                                            hourTick % hourStep == 0;
+                                        if (hourStep > 1 && !isAligned) {
+                                          final bool isStartEdge =
+                                              (value - minHour).abs() < 0.05;
+                                          final bool isEndEdge =
+                                              (maxHour - value).abs() < 0.05;
+                                          if (!isStartEdge && !isEndEdge) {
+                                            return const SizedBox.shrink();
+                                          }
+                                          final double distToNeighborHours =
+                                              isStartEdge
+                                                  ? ((hourTick / hourStep)
+                                                              .ceil() *
+                                                          hourStep -
+                                                      value)
+                                                  : (value -
+                                                      (hourTick / hourStep)
+                                                              .floor() *
+                                                          hourStep);
+                                          if (distToNeighborHours * pxPerHour <
+                                              54.0) {
+                                            return const SizedBox.shrink();
+                                          }
+                                        }
 
-                                        // Padding prevents left ':00' clipping behind the fixed Y axis
-                                        EdgeInsets pad =
-                                            const EdgeInsets.only(top: 6);
-                                        if (idx == 0 || value < 1.0) {
-                                          pad = const EdgeInsets.only(
-                                              top: 6, left: 16);
-                                        } else if (idx >=
-                                            displayPoints.length - 2) {
-                                          pad = const EdgeInsets.only(
-                                              top: 6, right: 16);
+                                        EdgeInsets pad = EdgeInsets.only(
+                                            top: isMultiDay ? 4 : 6);
+                                        if ((value - minHour).abs() < 0.05) {
+                                          pad = EdgeInsets.only(
+                                              top: isMultiDay ? 4 : 6,
+                                              left: 14);
+                                        } else if ((maxHour - value).abs() <
+                                            0.05) {
+                                          pad = EdgeInsets.only(
+                                              top: isMultiDay ? 4 : 6,
+                                              right: 14);
+                                        }
+
+                                        final Widget labelChild;
+                                        if (!isMultiDay) {
+                                          labelChild = Text(
+                                            '$hourTick:00',
+                                            style: const TextStyle(
+                                              fontSize: 10,
+                                              color: Color(0xFF64748B),
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          );
+                                        } else {
+                                          final DateTime tickDt = origin.add(
+                                              Duration(hours: hourTick));
+                                          final bool isDayBoundary =
+                                              hourTick % 24 == 0;
+                                          final String dateStr =
+                                              DateFormat('dd MMM')
+                                                  .format(tickDt);
+                                          final String timeStr =
+                                              '${(hourTick % 24).toString().padLeft(2, '0')}:00';
+                                          labelChild = Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Container(
+                                                padding: EdgeInsets.symmetric(
+                                                  horizontal:
+                                                      isDayBoundary ? 5 : 2,
+                                                  vertical:
+                                                      isDayBoundary ? 1 : 0,
+                                                ),
+                                                decoration: isDayBoundary
+                                                    ? BoxDecoration(
+                                                        color: const Color(
+                                                            0xFFE0F2FE),
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(4),
+                                                      )
+                                                    : null,
+                                                child: Text(
+                                                  dateStr,
+                                                  style: TextStyle(
+                                                    fontSize: 9,
+                                                    height: 1.1,
+                                                    color: isDayBoundary
+                                                        ? const Color(
+                                                            0xFF0369A1)
+                                                        : const Color(
+                                                            0xFF475569),
+                                                    fontWeight: isDayBoundary
+                                                        ? FontWeight.w800
+                                                        : FontWeight.w700,
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(height: 1),
+                                              Text(
+                                                timeStr,
+                                                style: TextStyle(
+                                                  fontSize: 8.5,
+                                                  height: 1.1,
+                                                  color: isDayBoundary
+                                                      ? const Color(0xFF0284C7)
+                                                      : const Color(0xFF64748B),
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ],
+                                          );
                                         }
 
                                         return SideTitleWidget(
@@ -726,14 +925,7 @@ class _FuelAnalyticsChartState extends State<FuelAnalyticsChart> {
                                           space: 2,
                                           child: Padding(
                                             padding: pad,
-                                            child: Text(
-                                              timeStr,
-                                              style: const TextStyle(
-                                                fontSize: 10,
-                                                color: Color(0xFF64748B),
-                                                fontWeight: FontWeight.w600,
-                                              ),
-                                            ),
+                                            child: labelChild,
                                           ),
                                         );
                                       },
@@ -744,16 +936,17 @@ class _FuelAnalyticsChartState extends State<FuelAnalyticsChart> {
                               ),
                             ),
 
-                          // Vehicle Activity Ribbon (Moving, Idle, Parked) right at bottom line
+                          // Vehicle Activity Ribbon (Moving, Idle, Parked) sitting cleanly below the plot baseline
                           Positioned(
                             left: 0,
                             right: 0,
-                            bottom: 25,
+                            bottom: bottomReservedSize - 5.0,
                             height: 4,
                             child: IgnorePointer(
                               child: CustomPaint(
                                 painter: _ActivityRibbonPainter(
                                   points: displayPoints,
+                                  pointFractions: displayFractions,
                                   chartContentWidth: chartContentWidth,
                                 ),
                               ),
@@ -766,6 +959,7 @@ class _FuelAnalyticsChartState extends State<FuelAnalyticsChart> {
                               child: CustomPaint(
                                 painter: _TimelineDotsAndBadgesPainter(
                                   points: displayPoints,
+                                  pointFractions: displayFractions,
                                   plotMinFuel: plotMinFuel,
                                   plotMaxFuel: plotMaxFuel,
                                   plotMaxSpeed: plotMaxSpeed,
@@ -783,8 +977,7 @@ class _FuelAnalyticsChartState extends State<FuelAnalyticsChart> {
                           // Refuel & Theft Event Badges Layer
                           for (final _ChartEventMarker marker in eventMarkers) ...[
                             Builder(builder: (context) {
-                              final double mx = (marker.pointIndex /
-                                      max(1, displayPoints.length - 1)) *
+                              final double mx = xFractionForTime(marker.timestamp) *
                                   chartContentWidth;
                               final double fFrac = ((marker.fuelLevel -
                                           plotMinFuel) /
@@ -860,7 +1053,7 @@ class _FuelAnalyticsChartState extends State<FuelAnalyticsChart> {
                             Positioned(
                               left: spotX - 0.75,
                               top: 0,
-                              bottom: 26,
+                              bottom: bottomReservedSize,
                               child: IgnorePointer(
                                 child: Container(
                                   width: 1.5,
@@ -970,10 +1163,10 @@ class _FuelAnalyticsChartState extends State<FuelAnalyticsChart> {
                           },
                         ),
                       ),
-                      bottomTitles: const AxisTitles(
+                      bottomTitles: AxisTitles(
                         sideTitles: SideTitles(
                           showTitles: true,
-                          reservedSize: 26,
+                          reservedSize: bottomReservedSize,
                           getTitlesWidget: _emptyTitleWidget,
                         ),
                       ),
@@ -996,18 +1189,20 @@ class _FuelAnalyticsChartState extends State<FuelAnalyticsChart> {
         // Activity Ribbon Legend (🟢 Moving, 🟧 Idle, ⚪ Parked)
         Padding(
           padding: const EdgeInsets.only(top: 8, bottom: 2),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          child: Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 14,
+            runSpacing: 4,
             children: [
               _legendDot(const Color(0xFF16A34A), 'Moving'),
-              const SizedBox(width: 14),
               _legendDot(const Color(0xFFF59E0B), 'Idle (Engine ON)'),
-              const SizedBox(width: 14),
               _legendDot(const Color(0xFF94A3B8), 'Parked (OFF)'),
             ],
           ),
         ),
       ],
+    );
+      },
     );
   }
 
@@ -1041,18 +1236,18 @@ class _FuelAnalyticsChartState extends State<FuelAnalyticsChart> {
 class _ActivityRibbonPainter extends CustomPainter {
   const _ActivityRibbonPainter({
     required this.points,
+    required this.pointFractions,
     required this.chartContentWidth,
   });
 
   final List<FuelTelemetryPoint> points;
+  final List<double> pointFractions;
   final double chartContentWidth;
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (points.isEmpty) return;
+    if (points.isEmpty || pointFractions.length != points.length) return;
     final int total = points.length;
-    final double stepX =
-        total > 1 ? chartContentWidth / (total - 1) : chartContentWidth;
 
     final Paint paintMoving = Paint()
       ..color = const Color(0xFF16A34A)
@@ -1071,16 +1266,21 @@ class _ActivityRibbonPainter extends CustomPainter {
 
     for (int i = 0; i < total; i++) {
       final FuelTelemetryPoint pt = points[i];
-      final double xStart = i * stepX;
-      final double xEnd =
-          (i == total - 1) ? chartContentWidth : (i + 1) * stepX;
+      final double xStart = (i == 0
+              ? pointFractions[0]
+              : (pointFractions[i - 1] + pointFractions[i]) * 0.5) *
+          chartContentWidth;
+      final double xEnd = (i == total - 1
+              ? pointFractions[total - 1]
+              : (pointFractions[i] + pointFractions[i + 1]) * 0.5) *
+          chartContentWidth;
 
       final Paint p = pt.speed > 6
           ? paintMoving
           : (pt.ignition ? paintIdle : paintParked);
 
       canvas.drawRect(
-        Rect.fromLTRB(xStart, top, xEnd, top + barHeight),
+        Rect.fromLTRB(xStart, top, max(xStart + 0.5, xEnd), top + barHeight),
         p,
       );
     }
@@ -1088,7 +1288,9 @@ class _ActivityRibbonPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _ActivityRibbonPainter old) {
-    return old.chartContentWidth != chartContentWidth || old.points != points;
+    return old.chartContentWidth != chartContentWidth ||
+        old.points != points ||
+        old.pointFractions != pointFractions;
   }
 }
 
@@ -1096,6 +1298,7 @@ class _ActivityRibbonPainter extends CustomPainter {
 class _TimelineDotsAndBadgesPainter extends CustomPainter {
   const _TimelineDotsAndBadgesPainter({
     required this.points,
+    required this.pointFractions,
     required this.plotMinFuel,
     required this.plotMaxFuel,
     required this.plotMaxSpeed,
@@ -1108,6 +1311,7 @@ class _TimelineDotsAndBadgesPainter extends CustomPainter {
   });
 
   final List<FuelTelemetryPoint> points;
+  final List<double> pointFractions;
   final double plotMinFuel;
   final double plotMaxFuel;
   final double plotMaxSpeed;
@@ -1120,26 +1324,14 @@ class _TimelineDotsAndBadgesPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (points.isEmpty) return;
+    if (points.isEmpty || pointFractions.length != points.length) return;
 
     if (scale <= 1.08) {
       return;
     }
 
     final int total = points.length;
-    final double stepX = total > 1 ? chartContentWidth / (total - 1) : 0.0;
     final bool showNumbers = scale > 1.25;
-
-    int labelStride = 1;
-    if (stepX < 26.0) {
-      labelStride = 4;
-    } else if (stepX < 40.0) {
-      labelStride = 3;
-    } else if (stepX < 55.0) {
-      labelStride = 2;
-    } else {
-      labelStride = 1;
-    }
 
     final Paint fuelDotPaint = Paint()
       ..color = const Color(0xFF0284C7)
@@ -1155,11 +1347,17 @@ class _TimelineDotsAndBadgesPainter extends CustomPainter {
       ..style = PaintingStyle.stroke;
 
     const double dotRadius = 3.6;
+    double lastBadgeX = -999.0;
 
     for (int i = 0; i < total; i++) {
       final FuelTelemetryPoint pt = points[i];
-      final double px = (i * stepX).clamp(0.0, chartContentWidth);
+      final double px = (pointFractions[i] * chartContentWidth)
+          .clamp(0.0, chartContentWidth);
       double? pySpeed;
+      final bool drawBadge = showNumbers && (px - lastBadgeX) >= 34.0;
+      if (drawBadge) {
+        lastBadgeX = px;
+      }
 
       // 1. Draw Speed Dot & Badge
       if (showSpeed) {
@@ -1170,7 +1368,7 @@ class _TimelineDotsAndBadgesPainter extends CustomPainter {
         canvas.drawCircle(speedOffset, dotRadius, speedDotPaint);
         canvas.drawCircle(speedOffset, dotRadius, whiteBorderPaint);
 
-        if (showNumbers && (i % labelStride == 0)) {
+        if (drawBadge) {
           _drawValueBadge(
             canvas: canvas,
             text: '${pt.speed.round()}',
@@ -1196,7 +1394,7 @@ class _TimelineDotsAndBadgesPainter extends CustomPainter {
         canvas.drawCircle(fuelOffset, dotRadius, fuelDotPaint);
         canvas.drawCircle(fuelOffset, dotRadius, whiteBorderPaint);
 
-        if (showNumbers && (i % labelStride == 0)) {
+        if (drawBadge) {
           final bool placeAbove =
               !showSpeed || pySpeed == null || pyFuel <= pySpeed;
           _drawValueBadge(
@@ -1270,7 +1468,8 @@ class _TimelineDotsAndBadgesPainter extends CustomPainter {
         old.chartContentWidth != chartContentWidth ||
         old.showFuel != showFuel ||
         old.showSpeed != showSpeed ||
-        old.points != points;
+        old.points != points ||
+        old.pointFractions != pointFractions;
   }
 }
 
@@ -1341,12 +1540,18 @@ class SpeechBubbleTooltip extends StatelessWidget {
                 const Icon(Icons.access_time_rounded,
                     color: Color(0xFF94A3B8), size: 12),
                 const SizedBox(width: 4),
-                Text(
-                  timeStr,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      timeStr,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -1358,12 +1563,18 @@ class SpeechBubbleTooltip extends StatelessWidget {
                 const Icon(Icons.water_drop_rounded,
                     color: Color(0xFF38BDF8), size: 12),
                 const SizedBox(width: 4),
-                Text(
-                  fuelStr,
-                  style: const TextStyle(
-                    color: Color(0xFFE0F2FE),
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      fuelStr,
+                      style: const TextStyle(
+                        color: Color(0xFFE0F2FE),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -1386,16 +1597,22 @@ class SpeechBubbleTooltip extends StatelessWidget {
                   size: 12,
                 ),
                 const SizedBox(width: 4),
-                Text(
-                  statusStr,
-                  style: TextStyle(
-                    color: point.speed > 6
-                        ? const Color(0xFF4ADE80)
-                        : (point.ignition
-                            ? const Color(0xFFFBBF24)
-                            : const Color(0xFFCBD5E1)),
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      statusStr,
+                      style: TextStyle(
+                        color: point.speed > 6
+                            ? const Color(0xFF4ADE80)
+                            : (point.ignition
+                                ? const Color(0xFFFBBF24)
+                                : const Color(0xFFCBD5E1)),
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -1407,12 +1624,18 @@ class SpeechBubbleTooltip extends StatelessWidget {
                 const Icon(Icons.speed_rounded,
                     color: Color(0xFF94A3B8), size: 12),
                 const SizedBox(width: 4),
-                Text(
-                  odoStr,
-                  style: const TextStyle(
-                    color: Color(0xFFCBD5E1),
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      odoStr,
+                      style: const TextStyle(
+                        color: Color(0xFFCBD5E1),
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
                 ),
               ],

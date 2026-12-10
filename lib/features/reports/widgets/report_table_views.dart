@@ -2085,6 +2085,18 @@ class IndividualReportTable extends StatelessWidget {
   }
 }
 
+String _formatConsolidatedPeriod(
+  ReportRow row,
+  DateTime fallbackStart,
+  DateTime fallbackEnd,
+) {
+  final Object? rawStart = row.raw['__periodStart'];
+  final Object? rawEnd = row.raw['__periodEnd'];
+  final DateTime start = (rawStart is String ? DateTime.tryParse(rawStart) : null) ?? fallbackStart;
+  final DateTime end = (rawEnd is String ? DateTime.tryParse(rawEnd) : null) ?? fallbackEnd;
+  return '${Fmt.dateTimeFilter(start)}  →  ${Fmt.dateTimeFilter(end)}';
+}
+
 // ═════════════════════════════════════════════════════════════════
 // 7. CONSOLIDATED REPORT TABLE
 // ═════════════════════════════════════════════════════════════════
@@ -2116,15 +2128,14 @@ class ConsolidatedReportTable extends StatelessWidget {
       );
     }
 
-    final String dateText =
-        '${Fmt.dateTimeFilter(startDate)}  →  ${Fmt.dateTimeFilter(endDate)}';
-
     return ListView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       itemCount: rows.length,
       itemBuilder: (BuildContext context, int index) {
         final ReportRow r = rows[index];
+        final String rowDateText =
+            _formatConsolidatedPeriod(r, startDate, endDate);
         final String? vId = r.vehicleId;
         final Vehicle? vehicle =
             vId != null ? vehicles.where((v) => v.id == vId).firstOrNull : null;
@@ -2194,7 +2205,7 @@ class ConsolidatedReportTable extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Period: $dateText',
+                  'Period: $rowDateText',
                   style: const TextStyle(
                     fontSize: 11,
                     color: Color(0xFF64748B),
@@ -2375,15 +2386,14 @@ class FuelConsolidatedReportTable extends StatelessWidget {
       );
     }
 
-    final String dateText =
-        '${Fmt.dateTimeFilter(startDate)}  →  ${Fmt.dateTimeFilter(endDate)}';
-
     return ListView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       itemCount: fuelRows.length,
       itemBuilder: (BuildContext context, int index) {
         final ReportRow r = fuelRows[index];
+        final String rowDateText =
+            _formatConsolidatedPeriod(r, startDate, endDate);
         final String? vId = r.vehicleId;
         final Vehicle? vehicle =
             vId != null ? vehicles.where((v) => v.id == vId).firstOrNull : null;
@@ -2457,7 +2467,7 @@ class FuelConsolidatedReportTable extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Period: $dateText',
+                  'Period: $rowDateText',
                   style:
                       const TextStyle(fontSize: 10, color: Color(0xFF94A3B8)),
                 ),

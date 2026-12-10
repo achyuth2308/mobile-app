@@ -354,8 +354,10 @@ class FuelReportSummary {
     this.refuelCount = 0,
     this.drainCount = 0,
     this.kmpl,
+    this.lph,
     this.movingHours = 0.0,
     this.idleHours = 0.0,
+    this.engineOnHours = 0.0,
     this.maxSpeed = 0.0,
     this.avgSpeed = 0.0,
     this.tankSize = 300.0,
@@ -378,8 +380,10 @@ class FuelReportSummary {
   final int refuelCount;
   final int drainCount;
   final double? kmpl;
+  final double? lph;
   final double movingHours;
   final double idleHours;
+  final double engineOnHours;
   final double maxSpeed;
   final double avgSpeed;
   final double tankSize;
@@ -394,6 +398,16 @@ class FuelReportSummary {
           ? (tripDistance / totalFuelConsumed)
           : 0.0);
 
+  double get effectiveEngineHours =>
+      engineOnHours > 0 ? engineOnHours : (movingHours + idleHours);
+
+  double get burnRateLph {
+    if (lph != null) return lph!;
+    final double engHrs = effectiveEngineHours;
+    if (totalFuelConsumed <= 0 || engHrs <= 0) return 0.0;
+    return ((totalFuelConsumed / engHrs) * 100).round() / 100.0;
+  }
+
   factory FuelReportSummary.calculateFromPoints(
     List<FuelTelemetryPoint> points, {
     DateTime? startDate,
@@ -405,8 +419,10 @@ class FuelReportSummary {
     double? backendTheft,
     double? backendDistance,
     double? backendKmpl,
+    double? backendLph,
     double movingHours = 0.0,
     double idleHours = 0.0,
+    double? engineOnHours,
     double maxSpeed = 0.0,
     double avgSpeed = 0.0,
     double tankSize = 300.0,
@@ -425,10 +441,12 @@ class FuelReportSummary {
         startFuel: backendStartFuel ?? 0.0,
         endFuel: backendEndFuel ?? 0.0,
         kmpl: backendKmpl,
+        lph: backendLph,
         drainCount: (backendTheft != null && backendTheft > 0) ? 1 : 0,
         refuelCount: (backendFill != null && backendFill > 0) ? 1 : 0,
         movingHours: movingHours,
         idleHours: idleHours,
+        engineOnHours: engineOnHours ?? (movingHours + idleHours),
         maxSpeed: maxSpeed,
         avgSpeed: avgSpeed,
         tankSize: tankSize,
@@ -474,8 +492,10 @@ class FuelReportSummary {
       refuelCount: (calculatedFill > 0) ? 1 : 0,
       drainCount: (calculatedTheft > 0) ? 1 : 0,
       kmpl: backendKmpl,
+      lph: backendLph,
       movingHours: movingHours,
       idleHours: idleHours,
+      engineOnHours: engineOnHours ?? (movingHours + idleHours),
       maxSpeed: maxSpeed,
       avgSpeed: avgSpeed,
       tankSize: tankSize,

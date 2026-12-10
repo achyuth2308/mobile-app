@@ -14,6 +14,7 @@ import '../../providers/fleet_provider.dart';
 import '../../providers/safety_parking_provider.dart';
 import '../../shared/widgets/app_states.dart';
 import '../../shared/widgets/live_address.dart';
+import '../reports/reports_hub_screen.dart';
 
 /// Vehicle Menu Screen (Springboard for vehicle actions & navigation)
 class VehicleMenuScreen extends ConsumerStatefulWidget {
@@ -949,6 +950,18 @@ class _VehicleMenuScreenState extends ConsumerState<VehicleMenuScreen> {
             badgeText: 'LIVE',
             badgeColor: const Color(0xFF3B82F6),
             onTap: () => context.push('/vehicle/${widget.vehicleId}/detail'),
+          ),
+          const SizedBox(height: 5),
+          _MenuItemCard(
+            title: 'Reports',
+            subtitle: 'Consolidated, activity, fuel & trip logs',
+            icon: Icons.assessment_rounded,
+            accentColor: const Color(0xFF6366F1),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => ReportsHubScreen(initialVehicleId: widget.vehicleId),
+              ),
+            ),
           ),
           const SizedBox(height: 5),
 

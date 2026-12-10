@@ -22,6 +22,8 @@ class GroupSelectionScreen extends ConsumerStatefulWidget {
 }
 
 class _GroupSelectionScreenState extends ConsumerState<GroupSelectionScreen> {
+  bool _didAutoSelectSingleGroup = false;
+
   @override
   void initState() {
     super.initState();
@@ -55,6 +57,16 @@ class _GroupSelectionScreenState extends ConsumerState<GroupSelectionScreen> {
     final List<FleetGroup> allGroups = ref.watch(availableFleetGroupsProvider);
     final int alertCount = ref.watch(unreadAlertsCountProvider);
     final String? name = ref.watch(authProvider).user?.name;
+
+    if (!fleet.isLoading && !_didAutoSelectSingleGroup && allGroups.length == 1) {
+      _didAutoSelectSingleGroup = true;
+      final String singleGroupId = allGroups.first.id;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ref.read(fleetGroupFilterProvider.notifier).state = singleGroupId;
+        context.go('/dashboard');
+      });
+    }
 
     final Color canvasColor =
         isDark ? const Color(0xFF161C26) : const Color(0xFFE8EEF5);

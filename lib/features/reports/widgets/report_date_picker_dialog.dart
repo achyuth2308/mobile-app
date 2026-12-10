@@ -123,9 +123,12 @@ class _ReportDatePickerDialogState extends State<ReportDatePickerDialog> {
 
     if (picked != null) {
       setState(() {
+        final bool wasSingleDay = _startDate.year == _endDate.year &&
+            _startDate.month == _endDate.month &&
+            _startDate.day == _endDate.day;
         if (isStart) {
           _startDate = picked;
-          if (_startDate.isAfter(_endDate)) {
+          if (wasSingleDay || _startDate.isAfter(_endDate)) {
             _endDate = _startDate;
           }
         } else {

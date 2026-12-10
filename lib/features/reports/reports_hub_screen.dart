@@ -8,10 +8,10 @@ import 'report_detail_screen.dart';
 import 'widgets/report_date_picker_dialog.dart';
 
 /// Reports Hub: Two-level Category -> Sub-Reports flow
-/// 1. General Reports (Idle, Stoppage, Distance, Overspeed, Engine On/Off, Vehicle Consolidated)
+/// 1. General Reports (Idle, Stoppage, Distance, Overspeed, Engine On/Off, Vehicle Consolidated, Day Report)
 /// 2. Fuel Reports (Fuel Analytics Graph, KMPL, LPH, Refill, Fuel Theft, Fuel Consumption, Fuel Consolidated)
 /// 3. Non-Sensor Fuel Reports (Non-Sensor Fuel Report, Manual Fuel Entry)
-/// 4. Trips Reports (Automated Trips, Full Day Trips, Geofence Trips)
+/// 4. Trips Reports (Automated Trips, Geofence Trips)
 enum ReportHubCategory {
   general,
   fuel,
@@ -84,7 +84,6 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
       case ReportType.nonSensorFuel:
         return ReportHubCategory.nonSensorFuel;
       case ReportType.trip:
-      case ReportType.dailyTrip:
       case ReportType.geofenceTransit:
       case ReportType.geofenceSinglePlace:
       case ReportType.manualTrip:
@@ -143,6 +142,14 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
       icon: Icons.group_work_rounded,
       color: Color(0xFF8B5CF6),
       bg: Color(0xFFF5F3FF),
+    ),
+    _ReportItemDef(
+      type: ReportType.dailyTrip,
+      title: 'Day Report',
+      description: '24-hour daily journey summary & day-by-day logs',
+      icon: Icons.today_rounded,
+      color: Color(0xFF6366F1),
+      bg: Color(0xFFEEF2FF),
     ),
   ];
 
@@ -216,14 +223,6 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
       icon: Icons.alt_route_rounded,
       color: Color(0xFF3B82F6),
       bg: Color(0xFFEFF6FF),
-    ),
-    _ReportItemDef(
-      type: ReportType.dailyTrip,
-      title: 'Full Day Trips',
-      description: '24-hour daily journey summary & day-by-day logs',
-      icon: Icons.today_rounded,
-      color: Color(0xFF6366F1),
-      bg: Color(0xFFEEF2FF),
     ),
     _ReportItemDef(
       type: ReportType.geofenceTransit,
@@ -435,7 +434,7 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
       const _ReportCategoryDef(
         category: ReportHubCategory.general,
         title: 'General Reports',
-        subtitle: 'Idle, Stoppage, Distance, Overspeed, Engine On/Off & Consolidated',
+        subtitle: 'Idle, Stoppage, Distance, Overspeed, Engine On/Off, Consolidated & Day Report',
         icon: Icons.assessment_rounded,
         color: Color(0xFF2563EB),
         bg: Color(0xFFEFF6FF),
@@ -463,7 +462,7 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
       const _ReportCategoryDef(
         category: ReportHubCategory.trips,
         title: 'Trips Reports',
-        subtitle: 'Automated Trips, Full Day Trips & Geofence Corridor Trips',
+        subtitle: 'Automated Trips & Geofence Corridor Trips',
         icon: Icons.alt_route_rounded,
         color: Color(0xFF4F46E5),
         bg: Color(0xFFEEF2FF),
@@ -832,27 +831,34 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
             final DateTime now = DateTime.now();
             final bool isConsolidated = item.type == ReportType.consolidated ||
                 item.type == ReportType.fuelConsolidated;
+            final bool isYesterdayDefault =
+                isConsolidated || item.type == ReportType.dailyTrip;
 
             final DateTime yesterday = now.subtract(const Duration(days: 1));
-            final DateTime defaultStart = isConsolidated
+            final DateTime yesterdayDate =
+                DateTime(yesterday.year, yesterday.month, yesterday.day);
+            final DateTime defaultStart = isYesterdayDefault
                 ? DateTime(yesterday.year, yesterday.month, yesterday.day, 0, 0, 0)
                 : DateTime(now.year, now.month, now.day, 0, 0, 0);
-            final DateTime defaultEnd = isConsolidated
+            final DateTime defaultEnd = isYesterdayDefault
                 ? DateTime(yesterday.year, yesterday.month, yesterday.day, 23, 59, 59)
                 : DateTime(now.year, now.month, now.day, 23, 59, 59);
 
             final DateTime maxDate = isConsolidated
-                ? DateTime(yesterday.year, yesterday.month, yesterday.day)
+                ? yesterdayDate
                 : DateTime(now.year, now.month, now.day);
 
-            final DateTime initialStart = (isConsolidated &&
+            bool isAfterDay(DateTime d, DateTime limit) =>
+                DateTime(d.year, d.month, d.day).isAfter(limit);
+
+            final DateTime initialStart = (isYesterdayDefault &&
                     (_selectedStartDate == null ||
-                        _selectedStartDate!.isAfter(maxDate)))
+                        isAfterDay(_selectedStartDate!, yesterdayDate)))
                 ? defaultStart
                 : (_selectedStartDate ?? defaultStart);
-            final DateTime initialEnd = (isConsolidated &&
+            final DateTime initialEnd = (isYesterdayDefault &&
                     (_selectedEndDate == null ||
-                        _selectedEndDate!.isAfter(maxDate)))
+                        isAfterDay(_selectedEndDate!, yesterdayDate)))
                 ? defaultEnd
                 : (_selectedEndDate ?? defaultEnd);
 

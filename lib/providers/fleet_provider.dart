@@ -377,6 +377,9 @@ class FleetController extends Notifier<FleetState> {
   }
 
   Future<List<Vehicle>> _syncConsolidatedFuel(List<Vehicle> list) async {
+    // Non-fuel vehicles must never get fuel data; skip the (heavy) fleet-wide
+    // fuel roll-up entirely when no vehicle has a hardware fuel sensor.
+    if (!list.any((Vehicle v) => v.hasHardwareFuelSensor)) return list;
     try {
       final DateTime now = DateTime.now();
       final DateTime start = DateTime(now.year, now.month, now.day);
@@ -515,6 +518,7 @@ class FleetController extends Notifier<FleetState> {
       }
 
       final List<Vehicle> updated = list.map((Vehicle v) {
+        if (!v.hasHardwareFuelSensor) return v;
         final double? f = findFuelForVehicle(v);
         if (f != null && f > 0 && f <= 1000) {
           return v.copyWith(fuelLevel: f);

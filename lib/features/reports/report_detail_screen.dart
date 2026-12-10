@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../../core/network/api_exception.dart';
 import '../../core/theme/app_colors.dart';
@@ -11,6 +13,7 @@ import '../../data/models/vehicle.dart';
 import '../../data/repositories/report_repository.dart';
 import '../../providers/core_providers.dart';
 import '../../providers/fleet_provider.dart';
+import '../geofences/geofence_editor_sheet.dart';
 import 'services/report_export_service.dart';
 import 'widgets/event_card_report_view.dart';
 import 'widgets/report_date_picker_dialog.dart';
@@ -56,6 +59,8 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
   String? _singleGeofenceId;
   List<Geofence> _geofences = const <Geofence>[];
   int _speedLimit = 60;
+  static const int _defaultIdleMinutes = 4;
+  int _minIdleMinutes = _defaultIdleMinutes;
 
   ReportResult? _result;
   bool _loading = false;
@@ -95,20 +100,40 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
     _loadGeofences();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_vehicleId != null && _vehicleId!.isNotEmpty) {
-        final List<Vehicle> vehicles = ref.read(fleetProvider).vehicles;
-        final String cleanId = _vehicleId!.trim().toLowerCase();
-        final Vehicle? matched = vehicles
-            .where((Vehicle v) =>
-                v.id == _vehicleId ||
-                v.id.toLowerCase() == cleanId ||
-                v.registrationNumber.toLowerCase() == cleanId)
-            .firstOrNull;
-        if (matched != null) {
-          _vehicleId = matched.id;
+      if (!mounted) return;
+      final List<Vehicle> scopedVehicles =
+          ref.read(groupScopedVehiclesProvider);
+
+      if (_vehicleId == null || _vehicleId!.isEmpty) {
+        final Vehicle? defaultVehicle = _currentType == ReportType.nonSensorFuel
+            ? (scopedVehicles
+                    .where((Vehicle v) => v.isNonSensorFuel)
+                    .firstOrNull ??
+                scopedVehicles.firstOrNull)
+            : (_currentType.isFuelReport
+                ? scopedVehicles.where((Vehicle v) => v.hasFuel).firstOrNull
+                : scopedVehicles.firstOrNull);
+        if (defaultVehicle != null) {
+          setState(() {
+            _vehicleId = defaultVehicle.id;
+          });
+          _run();
         }
-        _run();
+        return;
       }
+
+      final List<Vehicle> vehicles = ref.read(fleetProvider).vehicles;
+      final String cleanId = _vehicleId!.trim().toLowerCase();
+      final Vehicle? matched = vehicles
+          .where((Vehicle v) =>
+              v.id == _vehicleId ||
+              v.id.toLowerCase() == cleanId ||
+              v.registrationNumber.toLowerCase() == cleanId)
+          .firstOrNull;
+      if (matched != null) {
+        _vehicleId = matched.id;
+      }
+      _run();
     });
   }
 
@@ -124,6 +149,23 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
     } catch (_) {}
   }
 
+  static bool _isYesterdayDefaultType(ReportType type) =>
+      type == ReportType.dailyTrip ||
+      type == ReportType.consolidated ||
+      type == ReportType.fuelConsolidated;
+
+  void _applyYesterdayDefaultIfToday(ReportType type) {
+    if (!_isYesterdayDefaultType(type)) return;
+    final DateTime now = DateTime.now();
+    if (_startDate.year == now.year &&
+        _startDate.month == now.month &&
+        _startDate.day == now.day) {
+      final DateTime yesterday = now.subtract(const Duration(days: 1));
+      _startDate = DateTime(yesterday.year, yesterday.month, yesterday.day, 0, 0, 0);
+      _endDate = DateTime(yesterday.year, yesterday.month, yesterday.day, 23, 59, 59);
+    }
+  }
+
   @override
   void didUpdateWidget(covariant ReportDetailScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -131,19 +173,7 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
 
     if (oldWidget.type != widget.type) {
       _currentType = widget.type;
-      if (_currentType == ReportType.dailyTrip) {
-        final DateTime now = DateTime.now();
-        if (_startDate.year == now.year &&
-            _startDate.month == now.month &&
-            _startDate.day == now.day) {
-          final DateTime yStart =
-              DateTime(now.year, now.month, now.day - 1, 0, 0, 0);
-          final DateTime yEnd =
-              DateTime(now.year, now.month, now.day - 1, 23, 59, 59);
-          _startDate = yStart;
-          _endDate = yEnd;
-        }
-      }
+      _applyYesterdayDefaultIfToday(_currentType);
       shouldRun = true;
     }
 
@@ -166,19 +196,7 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
       _currentType = newType;
       _searchController.clear();
       _searchQuery = '';
-      if (newType == ReportType.dailyTrip) {
-        final DateTime now = DateTime.now();
-        if (_startDate.year == now.year &&
-            _startDate.month == now.month &&
-            _startDate.day == now.day) {
-          final DateTime yStart =
-              DateTime(now.year, now.month, now.day - 1, 0, 0, 0);
-          final DateTime yEnd =
-              DateTime(now.year, now.month, now.day - 1, 23, 59, 59);
-          _startDate = yStart;
-          _endDate = yEnd;
-        }
-      }
+      _applyYesterdayDefaultIfToday(newType);
       _result = null;
       _error = null;
     });
@@ -204,17 +222,110 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
     try {
       final String? queryVehicleId =
           (_vehicleId == '__all__' || _vehicleId == 'all') ? null : _vehicleId;
-      final ReportResult res = await ref.read(reportRepositoryProvider).run(
-            type: _currentType,
-            start: _startDate,
-            end: _endDate,
-            vehicleId: queryVehicleId,
-            mode: _transitMode,
-            fromGeofenceId: _fromGeofenceId,
-            toGeofenceId: _toGeofenceId,
-            geofenceId: _singleGeofenceId,
-            speedLimit: _currentType == ReportType.overspeeding ? _speedLimit : null,
-          );
+      final repo = ref.read(reportRepositoryProvider);
+
+      final DateTime startDay =
+          DateTime(_startDate.year, _startDate.month, _startDate.day);
+      final DateTime endDay =
+          DateTime(_endDate.year, _endDate.month, _endDate.day);
+      final int dayCount = endDay.difference(startDay).inDays + 1;
+      final bool splitByDay =
+          (_currentType == ReportType.consolidated ||
+                  _currentType == ReportType.fuelConsolidated) &&
+              dayCount > 1 &&
+              dayCount <= 31;
+
+      late final ReportResult res;
+      if (splitByDay) {
+        final List<ReportRow> dailyRows = <ReportRow>[];
+        List<String> columns = const <String>[];
+
+        for (int startIdx = 0; startIdx < dayCount; startIdx += 4) {
+          final int endIdx =
+              (startIdx + 4) < dayCount ? (startIdx + 4) : dayCount;
+          final List<Future<MapEntry<({DateTime start, DateTime end}), ReportResult>>>
+              batch =
+              <Future<MapEntry<({DateTime start, DateTime end}), ReportResult>>>[];
+
+          for (int i = startIdx; i < endIdx; i++) {
+            final DateTime dayStart = i == 0
+                ? _startDate
+                : DateTime(startDay.year, startDay.month, startDay.day + i, 0, 0, 0);
+            final DateTime dayEnd = i == dayCount - 1
+                ? _endDate
+                : DateTime(startDay.year, startDay.month, startDay.day + i, 23, 59, 59);
+            batch.add(
+              repo
+                  .run(
+                    type: _currentType,
+                    start: dayStart,
+                    end: dayEnd,
+                    vehicleId: queryVehicleId,
+                    mode: _transitMode,
+                    fromGeofenceId: _fromGeofenceId,
+                    toGeofenceId: _toGeofenceId,
+                    geofenceId: _singleGeofenceId,
+                    speedLimit: _currentType == ReportType.overspeeding
+                        ? _speedLimit
+                        : null,
+                  )
+                  .then((ReportResult r) =>
+                      MapEntry<({DateTime start, DateTime end}), ReportResult>(
+                        (start: dayStart, end: dayEnd),
+                        r,
+                      )),
+            );
+          }
+
+          final List<MapEntry<({DateTime start, DateTime end}), ReportResult>>
+              results = await Future.wait(batch);
+          for (final MapEntry<({DateTime start, DateTime end}), ReportResult>
+              entry in results) {
+            if (columns.isEmpty && entry.value.columns.isNotEmpty) {
+              columns = entry.value.columns;
+            }
+            for (final ReportRow r in entry.value.rows) {
+              dailyRows.add(
+                ReportRow(
+                  cells: r.cells,
+                  vehicleName: r.vehicleName,
+                  timestamp: r.timestamp,
+                  distanceKm: r.distanceKm,
+                  durationSeconds: r.durationSeconds,
+                  speed: r.speed,
+                  address: r.address,
+                  latitude: r.latitude,
+                  longitude: r.longitude,
+                  raw: <String, dynamic>{
+                    ...r.raw,
+                    '__periodStart': entry.key.start.toIso8601String(),
+                    '__periodEnd': entry.key.end.toIso8601String(),
+                  },
+                ),
+              );
+            }
+          }
+        }
+
+        res = ReportResult(
+          rows: dailyRows,
+          summary: ReportSummary.fromRows(dailyRows),
+          columns: columns,
+        );
+      } else {
+        res = await repo.run(
+          type: _currentType,
+          start: _startDate,
+          end: _endDate,
+          vehicleId: queryVehicleId,
+          mode: _transitMode,
+          fromGeofenceId: _fromGeofenceId,
+          toGeofenceId: _toGeofenceId,
+          geofenceId: _singleGeofenceId,
+          speedLimit:
+              _currentType == ReportType.overspeeding ? _speedLimit : null,
+        );
+      }
 
       if (!mounted) return;
       setState(() {
@@ -236,6 +347,171 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
     }
   }
 
+  List<ReportRow> _applyReportFilters(List<ReportRow> sourceRows) {
+    final List<ReportRow> nonZero =
+        ReportRepository.filterZeroRecords(sourceRows, _currentType);
+    if (_currentType != ReportType.idle) {
+      return nonZero;
+    }
+    final int minSeconds = (_minIdleMinutes < 1 ? 1 : _minIdleMinutes) * 60;
+    return nonZero.where((ReportRow row) {
+      final String st = (row.status ?? '').toLowerCase();
+      if (st.isNotEmpty && !st.contains('idle')) {
+        return false;
+      }
+      int dur = row.idleSeconds ?? row.durationSecVal ?? 0;
+      if (dur <= 0 && row.startTime != null && row.endTime != null) {
+        dur = row.endTime!.difference(row.startTime!).inSeconds.abs();
+      }
+      return dur >= minSeconds;
+    }).toList();
+  }
+
+  Future<void> _showEditIdleDurationDialog() async {
+    const List<int> presets = <int>[1, 2, 4, 5, 10, 15, 30];
+    final TextEditingController ctrl =
+        TextEditingController(text: _minIdleMinutes.toString());
+    int draft = _minIdleMinutes;
+
+    final int? selected = await showDialog<int>(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return StatefulBuilder(
+          builder: (BuildContext ctx, void Function(VoidCallback) setModalState) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16)),
+              titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+              contentPadding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+              title: const Row(
+                children: <Widget>[
+                  Icon(Icons.timelapse_rounded,
+                      color: Color(0xFFD97706), size: 20),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Minimum Idle Duration',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF0F172A),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    const Text(
+                      'Only idle events lasting at least this long will be shown and exported.',
+                      style: TextStyle(
+                          fontSize: 12, color: Color(0xFF64748B), height: 1.3),
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: presets.map((int mins) {
+                        final bool isSel = draft == mins;
+                        return InkWell(
+                          onTap: () {
+                            setModalState(() {
+                              draft = mins;
+                              ctrl.text = mins.toString();
+                            });
+                          },
+                          borderRadius: BorderRadius.circular(16),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 11, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: isSel
+                                  ? const Color(0xFFD97706)
+                                  : const Color(0xFFF8FAFC),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: isSel
+                                    ? const Color(0xFFD97706)
+                                    : const Color(0xFFE2E8F0),
+                              ),
+                            ),
+                            child: Text(
+                              '$mins min',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: isSel
+                                    ? Colors.white
+                                    : const Color(0xFF334155),
+                              ),
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: ctrl,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: <TextInputFormatter>[
+                        FilteringTextInputFormatter.digitsOnly,
+                      ],
+                      onChanged: (String v) {
+                        final int? p = int.tryParse(v.trim());
+                        if (p != null && p >= 1) {
+                          setModalState(() => draft = p.clamp(1, 1440));
+                        }
+                      },
+                      decoration: InputDecoration(
+                        labelText: 'Custom duration (minutes)',
+                        suffixText: 'mins',
+                        isDense: true,
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: <Widget>[
+                TextButton(
+                  onPressed: () =>
+                      Navigator.of(dialogContext).pop(_defaultIdleMinutes),
+                  child: const Text('Reset (4m)'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('Cancel'),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFD97706),
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () {
+                    final int? parsed = int.tryParse(ctrl.text.trim());
+                    final int finalVal =
+                        (parsed != null && parsed >= 1) ? parsed : draft;
+                    Navigator.of(dialogContext).pop(finalVal.clamp(1, 1440));
+                  },
+                  child: const Text('Apply'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    ctrl.dispose();
+    if (selected != null && mounted) {
+      setState(() => _minIdleMinutes = selected);
+    }
+  }
+
   Future<void> _handleExport(String format) async {
     final ReportResult? res = _result;
     if (res == null || res.rows.isEmpty) {
@@ -245,7 +521,7 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
       return;
     }
 
-    final List<ReportRow> validRows = ReportRepository.filterZeroRecords(res.rows, _currentType);
+    final List<ReportRow> validRows = _applyReportFilters(res.rows);
     final List<Vehicle> vehicles = ref.read(fleetProvider).vehicles;
     final String q = _searchQuery.trim().toLowerCase();
     final List<ReportRow> rowsToExport = q.isEmpty
@@ -327,8 +603,8 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
   Widget build(BuildContext context) {
     final List<Vehicle> vehicles = ref.watch(fleetProvider).vehicles;
     final ReportResult? res = _result;
-    final List<ReportRow> allRows = ReportRepository.filterZeroRecords(
-        res?.rows ?? const <ReportRow>[], _currentType);
+    final List<ReportRow> allRows =
+        _applyReportFilters(res?.rows ?? const <ReportRow>[]);
     final String q = _searchQuery.trim().toLowerCase();
     final List<ReportRow> displayRows = q.isEmpty
         ? allRows
@@ -488,6 +764,10 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
                   setState(() => _speedLimit = limit);
                   _run();
                 },
+                minIdleMinutes: _minIdleMinutes,
+                onMinIdleMinutesChanged: (int mins) {
+                  setState(() => _minIdleMinutes = mins.clamp(1, 1440));
+                },
               ),
 
               const SizedBox(height: 4),
@@ -528,8 +808,10 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
                         spacing: 8,
                         runSpacing: 8,
                         children: <Widget>[
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
+                          Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 6,
+                            runSpacing: 6,
                             children: <Widget>[
                               const Text(
                                 'Report Results',
@@ -539,7 +821,6 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
                                   color: Color(0xFF0F172A),
                                 ),
                               ),
-                              const SizedBox(width: 6),
                               Text(
                                 _searchQuery.isNotEmpty
                                     ? '($displayCount of $totalCount records)'
@@ -553,6 +834,40 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
                                       : const Color(0xFF64748B),
                                 ),
                               ),
+                              if (_currentType == ReportType.idle)
+                                InkWell(
+                                  onTap: _showEditIdleDurationDialog,
+                                  borderRadius: BorderRadius.circular(14),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFFEF3C7),
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                          color: const Color(0xFFFDE68A)),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: <Widget>[
+                                        const Icon(Icons.timelapse_rounded,
+                                            size: 12, color: Color(0xFFB45309)),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          'Min ≥ ${_minIdleMinutes}m',
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w800,
+                                            color: Color(0xFFB45309),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 3),
+                                        const Icon(Icons.edit_rounded,
+                                            size: 11, color: Color(0xFFB45309)),
+                                      ],
+                                    ),
+                                  ),
+                                ),
                             ],
                           ),
 
@@ -765,24 +1080,52 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
                                   color: Color(0xFF94A3B8), size: 32),
                             ),
                             const SizedBox(height: 16),
-                            const Text(
-                              'No records found matching your criteria.',
+                            Text(
+                              _currentType == ReportType.idle && res != null
+                                  ? 'No idle events ≥ $_minIdleMinutes min${_minIdleMinutes == 1 ? '' : 's'} found.'
+                                  : 'No records found matching your criteria.',
                               textAlign: TextAlign.center,
-                              style: TextStyle(
+                              style: const TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w700,
                                 color: Color(0xFF334155),
                               ),
                             ),
                             const SizedBox(height: 6),
-                            const Text(
-                              'Try adjusting the date range or selecting a different vehicle.',
+                            Text(
+                              _currentType == ReportType.idle && res != null
+                                  ? 'Try lowering the minimum idle duration or changing the date range.'
+                                  : 'Try adjusting the date range or selecting a different vehicle.',
                               textAlign: TextAlign.center,
-                              style: TextStyle(
+                              style: const TextStyle(
                                 fontSize: 12,
                                 color: Color(0xFF64748B),
                               ),
                             ),
+                            if (_currentType == ReportType.idle &&
+                                res != null) ...<Widget>[
+                              const SizedBox(height: 14),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                alignment: WrapAlignment.center,
+                                children: <Widget>[
+                                  OutlinedButton.icon(
+                                    onPressed: _showEditIdleDurationDialog,
+                                    icon: const Icon(Icons.edit_rounded,
+                                        size: 15, color: Color(0xFFB45309)),
+                                    label: const Text('Edit Duration'),
+                                  ),
+                                  if (_minIdleMinutes != _defaultIdleMinutes)
+                                    TextButton(
+                                      onPressed: () => setState(() =>
+                                          _minIdleMinutes =
+                                              _defaultIdleMinutes),
+                                      child: const Text('Reset to 4 mins'),
+                                    ),
+                                ],
+                              ),
+                            ],
                           ],
                         ),
                       )
@@ -913,6 +1256,111 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
     );
   }
 
+  Future<void> _openSetGeofenceFromStoppage(ReportRow row) async {
+    double? lat = row.latitude ?? row.startLat;
+    double? lng = row.longitude ?? row.startLng;
+
+    if ((lat == null || lng == null || (lat == 0.0 && lng == 0.0)) &&
+        row.address != null) {
+      final RegExpMatch? m =
+          RegExp(r'(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)')
+              .firstMatch(row.address!);
+      if (m != null) {
+        final double? parsedLat = double.tryParse(m.group(1) ?? '');
+        final double? parsedLng = double.tryParse(m.group(2) ?? '');
+        if (parsedLat != null &&
+            parsedLng != null &&
+            parsedLat.abs() <= 90 &&
+            parsedLng.abs() <= 180) {
+          lat = parsedLat;
+          lng = parsedLng;
+        }
+      }
+    }
+
+    final bool hasValidCoords =
+        lat != null && lng != null && !(lat == 0.0 && lng == 0.0);
+    if (!hasValidCoords) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Coordinates unavailable for this stoppage.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      return;
+    }
+
+    final List<Vehicle> vehicles = ref.read(fleetProvider).vehicles;
+    String? resolvedVehicleId;
+    if (row.vehicleId != null &&
+        vehicles.any((Vehicle v) => v.id == row.vehicleId)) {
+      resolvedVehicleId = row.vehicleId;
+    } else if (_vehicleId != null &&
+        _vehicleId!.isNotEmpty &&
+        _vehicleId != '__all__' &&
+        _vehicleId != 'all' &&
+        vehicles.any((Vehicle v) => v.id == _vehicleId)) {
+      resolvedVehicleId = _vehicleId;
+    } else {
+      final String targetName =
+          (row.vehicleName ?? row.plate ?? '').trim().toLowerCase();
+      if (targetName.isNotEmpty) {
+        resolvedVehicleId = vehicles
+            .where((Vehicle v) =>
+                v.name.trim().toLowerCase() == targetName ||
+                v.displayName.trim().toLowerCase() == targetName ||
+                v.registrationNumber.trim().toLowerCase() == targetName)
+            .firstOrNull
+            ?.id;
+      }
+    }
+
+    String suggestedName = 'Stoppage Zone';
+    final String rawAddr = (row.address ?? '').trim();
+    if (rawAddr.isNotEmpty &&
+        rawAddr != 'Address unavailable' &&
+        rawAddr != 'Location unavailable' &&
+        !rawAddr.startsWith('http') &&
+        !RegExp(r'^-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?$').hasMatch(rawAddr)) {
+      final List<String> parts = rawAddr
+          .split(',')
+          .map((String s) => s.trim())
+          .where((String s) => s.isNotEmpty)
+          .toList();
+      final String concise = parts.take(2).join(', ');
+      suggestedName =
+          concise.length > 42 ? '${concise.substring(0, 39)}...' : concise;
+    } else if ((row.vehicleName ?? row.plate ?? '').trim().isNotEmpty) {
+      suggestedName = 'Stoppage - ${(row.vehicleName ?? row.plate!).trim()}';
+    }
+
+    final bool? created = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (BuildContext ctx) => GeofenceEditorSheet(
+        initialLocation: LatLng(lat!, lng!),
+        initialVehicleId: resolvedVehicleId,
+        initialName: suggestedName,
+      ),
+    );
+
+    if (created == true) {
+      await _loadGeofences();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Geofence "$suggestedName" created.'),
+            backgroundColor: const Color(0xFF0F766E),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+  }
+
   Widget _buildTableForType(ReportType type, ReportResult res) {
     final bool isAll = _vehicleId == null ||
         _vehicleId!.isEmpty ||
@@ -1012,6 +1460,7 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
           startDate: _startDate,
           endDate: _endDate,
           isIdle: false,
+          onSetGeofence: _openSetGeofenceFromStoppage,
         );
       case ReportType.idle:
         return EventCardReportView(

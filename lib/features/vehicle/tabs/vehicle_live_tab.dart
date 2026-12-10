@@ -279,7 +279,7 @@ class _VehicleLiveTabState extends ConsumerState<VehicleLiveTab>
         const SizedBox(height: Gap.md),
         _LiveStatusLocationCard(vehicle: vehicle),
         const SizedBox(height: Gap.md),
-        if (vehicle.hasHardwareFuelSensor || vehicle.fuelLevel != null) ...<Widget>[
+        if (vehicle.shouldDisplayAsFuelLevel) ...<Widget>[
           FuelTankGaugeCard(vehicle: vehicle),
           const SizedBox(height: Gap.md),
         ],

@@ -559,7 +559,8 @@ class FuelService {
     final double endFuel = oList.isNotEmpty ? oList.last : 0.0;
     final double totalFill = refuels.fold<double>(0.0, (sum, ref) => sum + (ref['liters'] as double));
     final double totalTheft = thefts.fold<double>(0.0, (sum, th) => sum + (th['liters'] as double));
-    final double fuelConsumed = max(0.0, startFuel + totalFill - endFuel);
+    final double fuelConsumed =
+        max(0.0, startFuel + totalFill - endFuel - totalTheft);
 
     double distKm = (xDist * 10).round() / 10.0;
     if (distKm <= 0 && parsedPoints.length >= 2) {
@@ -571,6 +572,10 @@ class FuelService {
     }
     final double kmpl = (fuelConsumed > 0 && distKm > 0)
         ? ((distKm / fuelConsumed) * 100).round() / 100.0
+        : 0.0;
+    final double exactEngineHours = (movingMin + idleMin) / 60.0;
+    final double lphVal = (fuelConsumed > 0 && exactEngineHours > 0)
+        ? ((fuelConsumed / exactEngineHours) * 100).round() / 100.0
         : 0.0;
 
     final Map<String, dynamic> lastPt = rawList.last;
@@ -601,10 +606,12 @@ class FuelService {
       refuelCount: refuels.length,
       drainCount: thefts.length,
       kmpl: kmpl,
+      lph: lphVal > 0 ? lphVal : null,
       startOdo: startOdoKm,
       endOdo: endOdoKm,
       movingHours: (movingMin / 60.0 * 10).round() / 10.0,
       idleHours: (idleMin / 60.0 * 10).round() / 10.0,
+      engineOnHours: exactEngineHours,
       maxSpeed: maxSpd.roundToDouble(),
       avgSpeed: parsedPoints.isNotEmpty ? (sumSpd / parsedPoints.length).roundToDouble() : 0.0,
       tankSize: tankSize,
