@@ -416,7 +416,7 @@ class ReportExportService {
     html.writeln('<head><meta charset="utf-8"></head><body>');
     html.writeln('<table border="0" cellpadding="4" cellspacing="0">');
     if (logoUri != null) {
-      html.writeln('<tr><td colspan="${headers.length}"><img src="$logoUri" height="44" /></td></tr>');
+      html.writeln('<tr style="height:56px;"><td colspan="${headers.length}" height="56" style="height:56px;vertical-align:middle;"><img src="$logoUri" height="44" /></td></tr>');
     }
     html.writeln('<tr><td colspan="${headers.length}" style="font-size:16px;font-weight:bold;color:#0F172A;">${type.label}</td></tr>');
     html.writeln('<tr><td colspan="${headers.length}" style="font-size:11px;color:#64748B;">Generated: $generatedAt | Total Records: ${dataRows.length}</td></tr>');

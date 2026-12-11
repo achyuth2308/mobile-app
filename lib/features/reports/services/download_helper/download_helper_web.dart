@@ -1,5 +1,4 @@
 // ignore_for_file: avoid_web_libraries_in_flutter, deprecated_member_use
-import 'dart:convert';
 import 'dart:html' as html;
 
 Future<void> downloadFileUniversal({
@@ -7,13 +6,13 @@ Future<void> downloadFileUniversal({
   required String fileName,
   required String mimeType,
 }) async {
-  final List<int> bytes = utf8.encode(content);
   // Prepend UTF-8 Byte Order Mark (\uFEFF) for Excel & CSV compatibility
-  final List<int> finalBytes = mimeType.contains('csv') || mimeType.contains('excel')
-      ? <int>[0xEF, 0xBB, 0xBF, ...bytes]
-      : bytes;
+  final String finalContent =
+      mimeType.contains('csv') || mimeType.contains('excel')
+          ? '\uFEFF$content'
+          : content;
 
-  final html.Blob blob = html.Blob(<dynamic>[finalBytes], mimeType);
+  final html.Blob blob = html.Blob(<dynamic>[finalContent], mimeType);
   final String url = html.Url.createObjectUrlFromBlob(blob);
   final html.AnchorElement anchor = html.document.createElement('a') as html.AnchorElement
     ..href = url
@@ -36,8 +35,8 @@ Future<void> openPrintablePdfUniversal({
     '<script>window.onload = function() { setTimeout(function() { window.print(); }, 250); };</script></body>',
   );
 
-  final List<int> bytes = utf8.encode(printableHtml);
-  final html.Blob blob = html.Blob(<dynamic>[bytes], 'text/html;charset=utf-8');
+  final html.Blob blob =
+      html.Blob(<dynamic>[printableHtml], 'text/html;charset=utf-8');
   final String url = html.Url.createObjectUrlFromBlob(blob);
 
   // Opens the blob in a new tab which renders the report and auto-triggers print

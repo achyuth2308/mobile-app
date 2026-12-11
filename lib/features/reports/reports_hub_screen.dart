@@ -93,24 +93,8 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
     }
   }
 
-  // ── 1. General Reports ──────────────────────────────────────────────────────
+  // ── 1. General Reports (matches Web App Sidebar order) ─────────────────────
   static const List<_ReportItemDef> _generalReports = [
-    _ReportItemDef(
-      type: ReportType.idle,
-      title: 'Idle Report',
-      description: 'Engine idling duration without movement (fuel waste logs)',
-      icon: Icons.access_time_rounded,
-      color: Color(0xFFF59E0B),
-      bg: Color(0xFFFEF3C7),
-    ),
-    _ReportItemDef(
-      type: ReportType.stoppages,
-      title: 'Stoppage Report',
-      description: 'Standstill & parking locations with exact halt durations',
-      icon: Icons.pause_circle_rounded,
-      color: Color(0xFFFF5722),
-      bg: Color(0xFFFFEDD5),
-    ),
     _ReportItemDef(
       type: ReportType.distance,
       title: 'Distance Report',
@@ -118,14 +102,6 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
       icon: Icons.trending_up_rounded,
       color: Color(0xFF3B82F6),
       bg: Color(0xFFEFF6FF),
-    ),
-    _ReportItemDef(
-      type: ReportType.overspeeding,
-      title: 'Overspeed Report',
-      description: 'Speed threshold breaches with peak speed & locations',
-      icon: Icons.speed_rounded,
-      color: Color(0xFFF43F5E),
-      bg: Color(0xFFFFF1F2),
     ),
     _ReportItemDef(
       type: ReportType.ignition,
@@ -136,12 +112,20 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
       bg: Color(0xFFECFDF5),
     ),
     _ReportItemDef(
-      type: ReportType.consolidated,
-      title: 'Vehicle Consolidated',
-      description: 'Fleet-wide operational roll-up and multi-vehicle summary',
-      icon: Icons.group_work_rounded,
-      color: Color(0xFF8B5CF6),
-      bg: Color(0xFFF5F3FF),
+      type: ReportType.overspeeding,
+      title: 'Overspeed Report',
+      description: 'Speed threshold breaches with peak speed & locations',
+      icon: Icons.speed_rounded,
+      color: Color(0xFFF43F5E),
+      bg: Color(0xFFFFF1F2),
+    ),
+    _ReportItemDef(
+      type: ReportType.stoppages,
+      title: 'Stoppage Report',
+      description: 'Standstill & parking locations with exact halt durations',
+      icon: Icons.pause_circle_rounded,
+      color: Color(0xFFFF5722),
+      bg: Color(0xFFFFEDD5),
     ),
     _ReportItemDef(
       type: ReportType.dailyTrip,
@@ -151,9 +135,25 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
       color: Color(0xFF6366F1),
       bg: Color(0xFFEEF2FF),
     ),
+    _ReportItemDef(
+      type: ReportType.consolidated,
+      title: 'Vehicle Consolidated',
+      description: 'Fleet-wide operational roll-up and multi-vehicle summary',
+      icon: Icons.group_work_rounded,
+      color: Color(0xFF8B5CF6),
+      bg: Color(0xFFF5F3FF),
+    ),
+    _ReportItemDef(
+      type: ReportType.idle,
+      title: 'Idle Report',
+      description: 'Engine idling duration without movement (fuel waste logs)',
+      icon: Icons.access_time_rounded,
+      color: Color(0xFFF59E0B),
+      bg: Color(0xFFFEF3C7),
+    ),
   ];
 
-  // ── 2. Fuel Reports (Sensor) ────────────────────────────────────────────────
+  // ── 2. Fuel Reports (Sensor, Fuel Graph first + Web App Sidebar order) ──────
   static const List<_ReportItemDef> _fuelReports = [
     _ReportItemDef(
       type: null,
@@ -163,6 +163,22 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
       color: Color(0xFF0EA5E9),
       bg: Color(0xFFF0F9FF),
       isFuelGraph: true,
+    ),
+    _ReportItemDef(
+      type: ReportType.fuelRefill,
+      title: 'Refill Report',
+      description: 'Verified fuel intake events with volume & location stamps',
+      icon: Icons.local_gas_station_rounded,
+      color: Color(0xFF22C55E),
+      bg: Color(0xFFDCFCE7),
+    ),
+    _ReportItemDef(
+      type: ReportType.fuelConsumption,
+      title: 'Fuel Consumption Report',
+      description: 'Fuel volume burned across driving vs idle intervals',
+      icon: Icons.water_drop_rounded,
+      color: Color(0xFF06B6D4),
+      bg: Color(0xFFECFEFF),
     ),
     _ReportItemDef(
       type: ReportType.fuelKmpl,
@@ -181,28 +197,12 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
       bg: Color(0xFFFEF3C7),
     ),
     _ReportItemDef(
-      type: ReportType.fuelRefill,
-      title: 'Refill Report',
-      description: 'Verified fuel intake events with volume & location stamps',
-      icon: Icons.local_gas_station_rounded,
-      color: Color(0xFF22C55E),
-      bg: Color(0xFFDCFCE7),
-    ),
-    _ReportItemDef(
       type: ReportType.fuelTheft,
       title: 'Fuel Theft Report',
       description: 'Abrupt level drops, siphoning alerts & drain detection',
       icon: Icons.warning_amber_rounded,
       color: Color(0xFFEF4444),
       bg: Color(0xFFFEF2F2),
-    ),
-    _ReportItemDef(
-      type: ReportType.fuelConsumption,
-      title: 'Fuel Consumption Report',
-      description: 'Fuel volume burned across driving vs idle intervals',
-      icon: Icons.water_drop_rounded,
-      color: Color(0xFF06B6D4),
-      bg: Color(0xFFECFEFF),
     ),
     _ReportItemDef(
       type: ReportType.fuelConsolidated,
@@ -434,7 +434,7 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
       const _ReportCategoryDef(
         category: ReportHubCategory.general,
         title: 'General Reports',
-        subtitle: 'Idle, Stoppage, Distance, Overspeed, Engine On/Off, Consolidated & Day Report',
+        subtitle: 'Distance, Engine On/Off, Overspeed, Stoppage, Day, Consolidated & Idle Report',
         icon: Icons.assessment_rounded,
         color: Color(0xFF2563EB),
         bg: Color(0xFFEFF6FF),
@@ -444,7 +444,7 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
         const _ReportCategoryDef(
           category: ReportHubCategory.fuel,
           title: 'Fuel Reports',
-          subtitle: 'Fuel Analytics Graph, KMPL, LPH, Refill, Theft, Consumption & Consolidated',
+          subtitle: 'Fuel Analytics Graph, Refill, Consumption, KMPL, LPH, Theft & Consolidated',
           icon: Icons.local_gas_station_rounded,
           color: Color(0xFF059669),
           bg: Color(0xFFECFDF5),

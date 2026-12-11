@@ -2686,7 +2686,7 @@ class FuelConsolidatedReportTable extends StatelessWidget {
 // ═════════════════════════════════════════════════════════════════
 // 8.1 FUEL REFILL REPORT TABLE (Mobile Cards & Full Web-Matching Fields)
 // ═════════════════════════════════════════════════════════════════
-class FuelRefillReportTable extends StatelessWidget {
+class FuelRefillReportTable extends StatefulWidget {
   const FuelRefillReportTable({
     required this.rows,
     required this.startDate,
@@ -2701,14 +2701,32 @@ class FuelRefillReportTable extends StatelessWidget {
   final List<Vehicle> vehicles;
 
   @override
+  State<FuelRefillReportTable> createState() => _FuelRefillReportTableState();
+}
+
+class _FuelRefillReportTableState extends State<FuelRefillReportTable> {
+  String? _selectedVehicleKey;
+
+  double _refillAmount(ReportRow r) =>
+      r.refillAmount ??
+      r.filling ??
+      (r.raw['total_refill'] != null
+          ? (r.raw['total_refill'] as num).toDouble()
+          : 0.0);
+
+  String _vehicleName(ReportRow r) {
+    final String? vId = r.vehicleId;
+    final Vehicle? vehicle = vId != null
+        ? widget.vehicles.where((v) => v.id == vId).firstOrNull
+        : null;
+    return r.vehicleName ?? vehicle?.displayName ?? '-';
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final List<ReportRow> refillRows = rows.where((ReportRow r) {
-      final double rawAmt = r.refillAmount ??
-          r.filling ??
-          (r.raw['total_refill'] != null
-              ? (r.raw['total_refill'] as num).toDouble()
-              : 0.0);
-      if (rows.length == 1) return true;
+    final List<ReportRow> refillRows = widget.rows.where((ReportRow r) {
+      final double rawAmt = _refillAmount(r);
+      if (widget.rows.length == 1) return true;
       return rawAmt > 0.0;
     }).toList();
 
@@ -2724,15 +2742,274 @@ class FuelRefillReportTable extends StatelessWidget {
       );
     }
 
-    return ListView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: refillRows.length,
-      itemBuilder: (BuildContext context, int index) {
-        final ReportRow r = refillRows[index];
-        final String? vId = r.vehicleId;
-        final Vehicle? vehicle =
-            vId != null ? vehicles.where((v) => v.id == vId).firstOrNull : null;
+    // Group refill events by vehicle
+    final Map<String, List<ReportRow>> grouped = <String, List<ReportRow>>{};
+    for (final ReportRow r in refillRows) {
+      final String key = _vehicleName(r);
+      grouped.putIfAbsent(key, () => <ReportRow>[]).add(r);
+    }
+
+    // Screen 1: Vehicle Summary Cards
+    if (_selectedVehicleKey == null || !grouped.containsKey(_selectedVehicleKey)) {
+      final List<String> keys = grouped.keys.toList();
+      return ListView.builder(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        itemCount: keys.length,
+        itemBuilder: (BuildContext context, int index) {
+          final String key = keys[index];
+          final List<ReportRow> group = grouped[key]!;
+          final ReportRow first = group.first;
+          final String? vId = first.vehicleId;
+          final Vehicle? vehicle = vId != null
+              ? widget.vehicles.where((v) => v.id == vId).firstOrNull
+              : null;
+          final String category = (first.raw['vehicle_category'] ??
+                  first.raw['category'] ??
+                  vehicle?.type ??
+                  'MACHINERY')
+              .toString()
+              .toUpperCase();
+
+          double totalRefilled = 0.0;
+          double maxRefill = 0.0;
+          ReportRow latestRow = first;
+          DateTime? latestTime = first.endTime ?? first.startTime ?? first.date;
+
+          for (final ReportRow r in group) {
+            final double amt = _refillAmount(r);
+            totalRefilled += amt;
+            if (amt > maxRefill) maxRefill = amt;
+            final DateTime? t = r.endTime ?? r.startTime ?? r.date;
+            if (t != null && (latestTime == null || t.isAfter(latestTime))) {
+              latestTime = t;
+              latestRow = r;
+            }
+          }
+
+          final double? lat = latestRow.refillLat ??
+              latestRow.latitude ??
+              latestRow.endLat ??
+              latestRow.startLat ??
+              (latestRow.raw['refill_lat'] != null
+                  ? (latestRow.raw['refill_lat'] as num).toDouble()
+                  : (latestRow.raw['lat'] != null
+                      ? (latestRow.raw['lat'] as num).toDouble()
+                      : null));
+          final double? lng = latestRow.refillLng ??
+              latestRow.longitude ??
+              latestRow.endLng ??
+              latestRow.startLng ??
+              (latestRow.raw['refill_lng'] != null
+                  ? (latestRow.raw['refill_lng'] as num).toDouble()
+                  : (latestRow.raw['lng'] != null
+                      ? (latestRow.raw['lng'] as num).toDouble()
+                      : null));
+
+          return Card(
+            margin: const EdgeInsets.only(bottom: 12),
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(
+                color: totalRefilled > 0
+                    ? const Color(0xFFBBF7D0)
+                    : const Color(0xFFE2E8F0),
+              ),
+            ),
+            color: Colors.white,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => setState(() => _selectedVehicleKey = key),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Row(
+                      children: <Widget>[
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: totalRefilled > 0
+                                ? const Color(0xFFDCFCE7)
+                                : const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Icon(
+                            Icons.local_gas_station_rounded,
+                            size: 18,
+                            color: totalRefilled > 0
+                                ? const Color(0xFF16A34A)
+                                : const Color(0xFF64748B),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Row(
+                            children: <Widget>[
+                              Flexible(
+                                child: Text(
+                                  key,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF0F172A),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 5, vertical: 1),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF1F5F9),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  category,
+                                  style: const TextStyle(
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF475569),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: totalRefilled > 0
+                                ? const Color(0xFFDCFCE7)
+                                : const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: totalRefilled > 0
+                                  ? const Color(0xFF86EFAC)
+                                  : const Color(0xFFCBD5E1),
+                            ),
+                          ),
+                          child: Text(
+                            totalRefilled > 0
+                                ? '+${totalRefilled.toStringAsFixed(1)} L'
+                                : '0 L',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: totalRefilled > 0
+                                  ? const Color(0xFF15803D)
+                                  : const Color(0xFF64748B),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        const Icon(Icons.chevron_right_rounded,
+                            size: 18, color: Color(0xFF94A3B8)),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: <Widget>[
+                        _buildStat('TOTAL REFILLS',
+                            '${group.length} Refill${group.length == 1 ? '' : 's'}'),
+                        _buildStat('LARGEST REFILL',
+                            '+${maxRefill.toStringAsFixed(1)} L',
+                            color: const Color(0xFF16A34A)),
+                        _buildStat(
+                          'LAST REFILL',
+                          latestTime != null
+                              ? Fmt.dateTimeFilter(latestTime)
+                              : '—',
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                    const SizedBox(height: 8),
+                    _buildLocationRow(context, 'Last Refill Location',
+                        latestRow.fromLocation, lat, lng),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    }
+
+    // Screen 2: Individual Refill Events for Selected Vehicle
+    final List<ReportRow> vehicleRows = grouped[_selectedVehicleKey]!;
+    final double vehicleTotal =
+        vehicleRows.fold(0.0, (sum, r) => sum + _refillAmount(r));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        InkWell(
+          onTap: () => setState(() => _selectedVehicleKey = null),
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            margin: const EdgeInsets.only(bottom: 12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF0FDF4),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFBBF7D0)),
+            ),
+            child: Row(
+              children: <Widget>[
+                const Icon(Icons.arrow_back_rounded,
+                    size: 18, color: Color(0xFF15803D)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '$_selectedVehicleKey (${vehicleRows.length} Refill${vehicleRows.length == 1 ? '' : 's'})',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF15803D),
+                    ),
+                  ),
+                ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFF86EFAC)),
+                  ),
+                  child: Text(
+                    '+${vehicleTotal.toStringAsFixed(1)} L',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF15803D),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        ListView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: vehicleRows.length,
+          itemBuilder: (BuildContext context, int index) {
+            final ReportRow r = vehicleRows[index];
+            final String? vId = r.vehicleId;
+            final Vehicle? vehicle = vId != null
+                ? widget.vehicles.where((v) => v.id == vId).firstOrNull
+                : null;
         final String vName = r.vehicleName ?? vehicle?.displayName ?? '-';
         final String vPlate = r.plate ?? vehicle?.registrationNumber ?? '-';
 
@@ -2844,10 +3121,10 @@ class FuelRefillReportTable extends StatelessWidget {
                               Flexible(
                                 child: Text(
                                   vName,
-                                  maxLines: 1,
+                                  maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
-                                    fontSize: 13,
+                                    fontSize: 12.5,
                                     fontWeight: FontWeight.bold,
                                     color: Color(0xFF0F172A),
                                   ),
@@ -2875,17 +3152,19 @@ class FuelRefillReportTable extends StatelessWidget {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            vPlate,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: Color(0xFF64748B),
-                              fontWeight: FontWeight.w600,
+                          if (vPlate.isNotEmpty && vPlate != vName) ...<Widget>[
+                            const SizedBox(height: 2),
+                            Text(
+                              vPlate,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: Color(0xFF64748B),
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
-                          ),
+                          ],
                         ],
                       ),
                     ),
@@ -2978,18 +3257,21 @@ class FuelRefillReportTable extends StatelessWidget {
                             : const Color(0xFF64748B)),
                   ],
                 ),
-                const SizedBox(height: 8),
-                Row(
-                  children: <Widget>[
-                    _buildStat('CONSUMED',
-                        consumed > 0 ? '${consumed.toStringAsFixed(1)} L' : '—',
-                        color: const Color(0xFFD97706)),
-                    if (dispensed > 0)
-                      _buildStat(
-                          'DISPENSED', '${dispensed.toStringAsFixed(1)} L',
-                          color: const Color(0xFF0284C7)),
-                  ],
-                ),
+                if (consumed > 0 || dispensed > 0) ...<Widget>[
+                  const SizedBox(height: 8),
+                  Row(
+                    children: <Widget>[
+                      if (consumed > 0)
+                        _buildStat('CONSUMED',
+                            '${consumed.toStringAsFixed(1)} L',
+                            color: const Color(0xFFD97706)),
+                      if (dispensed > 0)
+                        _buildStat(
+                            'DISPENSED', '${dispensed.toStringAsFixed(1)} L',
+                            color: const Color(0xFF0284C7)),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 10),
                 const Divider(height: 1, color: Color(0xFFF1F5F9)),
                 const SizedBox(height: 8),
@@ -3000,6 +3282,8 @@ class FuelRefillReportTable extends StatelessWidget {
           ),
         );
       },
+    ),
+      ],
     );
   }
 
@@ -3178,7 +3462,7 @@ class FuelTheftReportTable extends StatelessWidget {
                         children: <Widget>[
                           Text(
                             vName,
-                            maxLines: 1,
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontSize: 13,
@@ -3186,16 +3470,17 @@ class FuelTheftReportTable extends StatelessWidget {
                               color: Color(0xFF0F172A),
                             ),
                           ),
-                          Text(
-                            vPlate,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: Color(0xFF64748B),
-                              fontWeight: FontWeight.w600,
+                          if (vPlate.isNotEmpty && vPlate != vName)
+                            Text(
+                              vPlate,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: Color(0xFF64748B),
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
-                          ),
                         ],
                       ),
                     ),
@@ -3462,7 +3747,7 @@ class FuelConsumptionReportTable extends StatelessWidget {
                         children: <Widget>[
                           Text(
                             vName,
-                            maxLines: 1,
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontSize: 13,
@@ -3470,16 +3755,17 @@ class FuelConsumptionReportTable extends StatelessWidget {
                               color: Color(0xFF0F172A),
                             ),
                           ),
-                          Text(
-                            vPlate,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: Color(0xFF64748B),
-                              fontWeight: FontWeight.w600,
+                          if (vPlate.isNotEmpty && vPlate != vName)
+                            Text(
+                              vPlate,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: Color(0xFF64748B),
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
-                          ),
                         ],
                       ),
                     ),
@@ -3766,7 +4052,7 @@ class FuelKmplReportTable extends StatelessWidget {
                     children: <Widget>[
                       Text(
                         vName,
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: 13,
@@ -3774,16 +4060,17 @@ class FuelKmplReportTable extends StatelessWidget {
                           color: Color(0xFF0F172A),
                         ),
                       ),
-                      Text(
-                        vPlate,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: Color(0xFF64748B),
-                          fontWeight: FontWeight.w600,
+                      if (vPlate.isNotEmpty && vPlate != vName)
+                        Text(
+                          vPlate,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: Color(0xFF64748B),
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
                       const SizedBox(height: 3),
                       Text(
                         '${dist.toStringAsFixed(1)} km  •  ${consumed.toStringAsFixed(1)} L',
@@ -3795,6 +4082,19 @@ class FuelKmplReportTable extends StatelessWidget {
                           fontWeight: FontWeight.w500,
                         ),
                       ),
+                      if (r.startFuel != null && r.endFuel != null) ...<Widget>[
+                        const SizedBox(height: 2),
+                        Text(
+                          'Fuel: ${r.startFuel!.toStringAsFixed(1)} L → ${r.endFuel!.toStringAsFixed(1)} L',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 10,
+                            color: Color(0xFF64748B),
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 4),
                       // Performance Rating Badge from Web App
                       Container(
@@ -4016,7 +4316,7 @@ class FuelLphReportTable extends StatelessWidget {
                     children: <Widget>[
                       Text(
                         vName,
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: 13,
@@ -4024,16 +4324,17 @@ class FuelLphReportTable extends StatelessWidget {
                           color: Color(0xFF0F172A),
                         ),
                       ),
-                      Text(
-                        vPlate,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: Color(0xFF64748B),
-                          fontWeight: FontWeight.w600,
+                      if (vPlate.isNotEmpty && vPlate != vName)
+                        Text(
+                          vPlate,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: Color(0xFF64748B),
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
                       const SizedBox(height: 3),
                       Text(
                         '${Fmt.secsToHms(engineSec)}  •  ${consumed.toStringAsFixed(1)} L',
