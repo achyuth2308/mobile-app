@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
@@ -15,6 +16,13 @@ import 'map_tiles.dart';
 import 'vehicle_marker.dart';
 
 // ── Widget ────────────────────────────────────────────────────────────────────
+
+/// Per-vehicle marker layout (box size + anchor). Opt-in: when null,
+/// [UniversalLiveMap.markerSize]/[UniversalLiveMap.markerAlignment] apply to
+/// every marker, exactly as before.
+typedef MarkerLayoutBuilder = ({Size size, Alignment alignment}) Function(
+  Vehicle vehicle,
+);
 
 class UniversalLiveMap extends StatefulWidget {
   const UniversalLiveMap({
@@ -38,6 +46,11 @@ class UniversalLiveMap extends StatefulWidget {
     this.showTrail = false,
     this.showFullTrail = false,
     this.onTapStoppage,
+    this.markerBuilder,
+    this.markerLayoutBuilder,
+    this.markerSize = const Size(44, 48),
+    this.markerAlignment = const Alignment(0.0, -0.89),
+    this.showSelectedCallout = true,
   });
 
   final MapController mapController;
@@ -59,6 +72,32 @@ class UniversalLiveMap extends StatefulWidget {
   final bool showTrail;
   final bool showFullTrail;
   final void Function(ReportRow, int)? onTapStoppage;
+
+  /// Optional custom marker painter per vehicle. When null the default
+  /// [VehicleMarkerPin] (3D teardrop) is used, so existing screens are
+  /// completely unaffected.
+  final Widget Function(
+    BuildContext context,
+    Vehicle vehicle,
+    double heading,
+    bool selected,
+  )? markerBuilder;
+
+  /// Optional per-vehicle marker layout (size + anchor). When provided it
+  /// overrides [markerSize]/[markerAlignment] per marker — e.g. a tall
+  /// labelled box for one vehicle and a compact box for the rest. Existing
+  /// screens don't pass this and are completely unaffected.
+  final MarkerLayoutBuilder? markerLayoutBuilder;
+
+  /// Marker box used for the vehicle pin (only relevant when [markerBuilder]
+  /// is provided; defaults match the built-in teardrop pin).
+  final Size markerSize;
+
+  /// Anchor alignment for the vehicle pin. Defaults match the built-in pin.
+  final Alignment markerAlignment;
+
+  /// Whether to show the floating callout card for the selected vehicle.
+  final bool showSelectedCallout;
 
   @override
   State<UniversalLiveMap> createState() => _UniversalLiveMapState();
@@ -274,7 +313,25 @@ class _UniversalLiveMapState extends State<UniversalLiveMap> {
   /// Called every animation tick (glide + smooth line pouring).
   /// Animation ticks fire in SchedulerPhase.animating (before build) —
   /// setState is safe and keeps the trail tip in the same frame as the marker.
+  ///
+  /// It can also be called from [_AnimatedVehicleMarker.didUpdateWidget]
+  /// while the marker layer is being built (e.g. after a GPS teleport). In
+  /// that phase calling setState throws "setState() called during build" and
+  /// aborts the frame, which freezes the marker. Defer those updates instead.
   void _onVisualPosUpdate(LatLng pos) {
+    if (!mounted) return;
+    final SchedulerPhase phase = SchedulerBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.persistentCallbacks ||
+        phase == SchedulerPhase.midFrameMicrotasks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _applyVisualPos(pos);
+      });
+      return;
+    }
+    _applyVisualPos(pos);
+  }
+
+  void _applyVisualPos(LatLng pos) {
     final String? activeId = _resolvedActiveId;
     if (activeId == null) return;
 
@@ -394,8 +451,8 @@ class _UniversalLiveMapState extends State<UniversalLiveMap> {
               isAhead = true;
             }
           } else {
-            final bool isStationary =
-                (activeV?.speed ?? 0) <= 2.0 || activeV?.status != VehicleStatus.moving;
+            final bool isStationary = (activeV?.speed ?? 0) <= 2.0 ||
+                activeV?.status != VehicleStatus.moving;
             final double minAppendDist = isStationary ? 25.0 : 3.0;
             if (dist(basePoints.last, pt) >= minAppendDist &&
                 dist(basePoints.last, pt) < 2000.0) {
@@ -422,19 +479,22 @@ class _UniversalLiveMapState extends State<UniversalLiveMap> {
           final LatLng A = basePoints[i];
           final LatLng B = basePoints[i + 1];
 
-          final double abX = (B.longitude - A.longitude) * cosLat * metersPerDeg;
+          final double abX =
+              (B.longitude - A.longitude) * cosLat * metersPerDeg;
           final double abY = (B.latitude - A.latitude) * metersPerDeg;
           final double abLenSq = abX * abX + abY * abY;
           if (abLenSq < 0.25) continue; // skip sub-meter / identical points
 
-          final double avX = (V.longitude - A.longitude) * cosLat * metersPerDeg;
+          final double avX =
+              (V.longitude - A.longitude) * cosLat * metersPerDeg;
           final double avY = (V.latitude - A.latitude) * metersPerDeg;
 
           final double t = (avX * abX + avY * abY) / abLenSq;
           final double clampedT = t.clamp(0.0, 1.0);
           final double projX = clampedT * abX;
           final double projY = clampedT * abY;
-          final double distSq = (avX - projX) * (avX - projX) + (avY - projY) * (avY - projY);
+          final double distSq =
+              (avX - projX) * (avX - projX) + (avY - projY) * (avY - projY);
 
           if (distSq < minPerpDistSq) {
             minPerpDistSq = distSq;
@@ -447,7 +507,8 @@ class _UniversalLiveMapState extends State<UniversalLiveMap> {
           }
         }
 
-        if (bestSegmentIdx != -1 && minPerpDistSq < 10000.0) { // within 100m of road segment
+        if (bestSegmentIdx != -1 && minPerpDistSq < 10000.0) {
+          // within 100m of road segment
           // Point (bestSegmentIdx + 1) or (bestSegmentIdx + 2) is the cut boundary.
           // Any points after the vehicle's projection must be strictly removed so
           // the green trail NEVER appears ahead of the vehicle marker!
@@ -477,8 +538,8 @@ class _UniversalLiveMapState extends State<UniversalLiveMap> {
         if (basePoints.isEmpty) {
           basePoints.add(V);
         } else if (dist(basePoints.last, V) >= 0.5) {
-          final bool isStationary =
-              (activeV?.speed ?? 0) <= 2.0 || activeV?.status != VehicleStatus.moving;
+          final bool isStationary = (activeV?.speed ?? 0) <= 2.0 ||
+              activeV?.status != VehicleStatus.moving;
           if (!isStationary || dist(basePoints.last, V) >= 25.0) {
             basePoints.add(V);
           }
@@ -553,15 +614,16 @@ class _UniversalLiveMapState extends State<UniversalLiveMap> {
       final LatLng markerPos = isActive
           ? (activeVisualPos ?? LatLng(v.latitude!, v.longitude!))
           : LatLng(v.latitude!, v.longitude!);
+      final ({Size size, Alignment alignment})? layout =
+          widget.markerLayoutBuilder?.call(v);
 
       vehicleMarkers.add(
         Marker(
           key: ValueKey<String>('marker_${v.id}'),
           point: markerPos,
-          width: 44,
-          height: 48,
-          alignment: const Alignment(0.0,
-              -0.89), // Inverted y-axis: sharp needle tip rests directly on GPS road coordinate
+          width: layout?.size.width ?? widget.markerSize.width,
+          height: layout?.size.height ?? widget.markerSize.height,
+          alignment: layout?.alignment ?? widget.markerAlignment,
           child: AnimatedVehicleMarker(
             point: LatLng(v.latitude!, v.longitude!),
             heading: v.heading,
@@ -572,14 +634,20 @@ class _UniversalLiveMapState extends State<UniversalLiveMap> {
             builder: (BuildContext context, double heading) => GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () => widget.onSelectVehicle(v),
-              child: VehicleMarkerPin(
-                vehicle: v,
-                selected: v.id == widget.selectedId,
-                showLabel: false,
-                showSpeed: v.id != widget.selectedId,
-                useSprite: true,
-                headingOverride: heading,
-              ),
+              child: widget.markerBuilder?.call(
+                    context,
+                    v,
+                    heading,
+                    v.id == widget.selectedId,
+                  ) ??
+                  VehicleMarkerPin(
+                    vehicle: v,
+                    selected: v.id == widget.selectedId,
+                    showLabel: false,
+                    showSpeed: v.id != widget.selectedId,
+                    useSprite: true,
+                    headingOverride: heading,
+                  ),
             ),
           ),
         ),
@@ -587,7 +655,7 @@ class _UniversalLiveMapState extends State<UniversalLiveMap> {
     }
 
     // ── Selected Vehicle Callout Card Marker ─────────────────────────
-    if (widget.selectedId != null) {
+    if (widget.showSelectedCallout && widget.selectedId != null) {
       final Vehicle? selectedV = widget.vehicles
           .where((Vehicle v) => v.id == widget.selectedId)
           .firstOrNull;
@@ -609,37 +677,36 @@ class _UniversalLiveMapState extends State<UniversalLiveMap> {
               child: Align(
                 alignment: Alignment.bottomCenter,
                 child: VehicleMarkerCalloutCard(
-                vehicleName: selectedV.displayName,
-                vehicleType: selectedV.displayType,
-                status: selectedV.status,
-                speed: selectedV.speed,
-                ignition: selectedV.ignition,
-                todayDistanceKm: selectedV.todayDistanceKm,
-                odometerKm: selectedV.odometer,
-                locTime: selectedV.lastPacketAt,
-                commTime: selectedV.lastPacketAt,
-                lat: selectedV.latitude,
-                lng: selectedV.longitude,
-                onClose: widget.onTapMap,
-                onTrack: () {
-                  widget.onSelectVehicle(selectedV);
-                },
-                onHistory: () {
-                  GoRouter.of(context)
-                      .push('/vehicle/${selectedV.id}?tab=history');
-                },
-                onReports: () {
-                  GoRouter.of(context)
-                      .push('/report-detail/trip?vehicle=${selectedV.id}');
-                },
-                onDetails: () {
-                  GoRouter.of(context)
-                      .push('/vehicle/${selectedV.id}/info');
-                },
+                  vehicleName: selectedV.displayName,
+                  vehicleType: selectedV.displayType,
+                  status: selectedV.status,
+                  speed: selectedV.speed,
+                  ignition: selectedV.ignition,
+                  todayDistanceKm: selectedV.todayDistanceKm,
+                  odometerKm: selectedV.odometer,
+                  locTime: selectedV.lastPacketAt,
+                  commTime: selectedV.lastPacketAt,
+                  lat: selectedV.latitude,
+                  lng: selectedV.longitude,
+                  onClose: widget.onTapMap,
+                  onTrack: () {
+                    widget.onSelectVehicle(selectedV);
+                  },
+                  onHistory: () {
+                    GoRouter.of(context)
+                        .push('/vehicle/${selectedV.id}?tab=history');
+                  },
+                  onReports: () {
+                    GoRouter.of(context)
+                        .push('/report-detail/trip?vehicle=${selectedV.id}');
+                  },
+                  onDetails: () {
+                    GoRouter.of(context).push('/vehicle/${selectedV.id}/info');
+                  },
+                ),
               ),
             ),
           ),
-        ),
         );
       }
     }

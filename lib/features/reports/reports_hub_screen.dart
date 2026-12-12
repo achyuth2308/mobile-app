@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -46,6 +48,26 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
   ReportType? _selectedType;
   DateTime? _selectedStartDate;
   DateTime? _selectedEndDate;
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
+  String _searchQuery = '';
+  String _animatedHint = '';
+  Timer? _hintTimer;
+  int _hintPhraseIndex = 0;
+  int _hintCharIndex = 0;
+  bool _hintDeleting = false;
+  bool _hintPaused = false;
+  static const List<String> _hintPhrases = <String>[
+    'Idle Report',
+    'Stoppage Report',
+    'Overspeed Report',
+    'Fuel Theft Report',
+    'Trips Report',
+  ];
+
+  // Recent reports (dynamic). Newest first.
+  final List<String> _recentReportKeys = <String>[];
+  static const int _maxRecentReports = 6;
 
   @override
   void initState() {
@@ -55,6 +77,99 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
         (widget.initialType != null
             ? _categoryForType(widget.initialType!)
             : null);
+    _searchController.addListener(() {
+      final String next = _searchController.text.trim();
+      if (next != _searchQuery) {
+        setState(() {
+          _searchQuery = next;
+        });
+      }
+      _syncHintAnimation();
+    });
+    _searchFocusNode.addListener(_syncHintAnimation);
+    _startHintAnimation();
+  }
+
+  @override
+  void dispose() {
+    _hintTimer?.cancel();
+    _searchController.dispose();
+    _searchFocusNode.dispose();
+    super.dispose();
+  }
+
+  void _startHintAnimation() {
+    _hintTimer?.cancel();
+    _tickHint();
+    _hintTimer =
+        Timer.periodic(const Duration(milliseconds: 90), (_) => _tickHint());
+  }
+
+  void _tickHint() {
+    if (!mounted) return;
+    if (_searchFocusNode.hasFocus || _searchController.text.isNotEmpty) return;
+
+    final String phrase = _hintPhrases[_hintPhraseIndex];
+
+    if (!_hintDeleting && _hintCharIndex >= phrase.length) {
+      if (!_hintPaused) {
+        _hintPaused = true;
+        setState(() {
+          _animatedHint = phrase;
+        });
+        Future<void>.delayed(const Duration(milliseconds: 900), () {
+          if (!mounted) return;
+          _hintPaused = false;
+          _hintDeleting = true;
+        });
+      }
+      return;
+    }
+
+    if (_hintDeleting && _hintCharIndex <= 0) {
+      setState(() {
+        _hintDeleting = false;
+        _hintPaused = false;
+        _hintPhraseIndex = (_hintPhraseIndex + 1) % _hintPhrases.length;
+        _animatedHint = '';
+      });
+      return;
+    }
+
+    setState(() {
+      if (_hintDeleting) {
+        _hintCharIndex--;
+        if (_hintCharIndex < 0) _hintCharIndex = 0;
+      } else {
+        _hintCharIndex++;
+        if (_hintCharIndex > phrase.length) _hintCharIndex = phrase.length;
+      }
+      _animatedHint = phrase.substring(0, _hintCharIndex);
+    });
+  }
+
+  void _syncHintAnimation() {
+    if (!mounted) return;
+    final bool shouldAnimate =
+        !_searchFocusNode.hasFocus && _searchController.text.isEmpty;
+    if (shouldAnimate) {
+      if (_hintTimer == null || !_hintTimer!.isActive) {
+        _startHintAnimation();
+      }
+    } else {
+      _hintTimer?.cancel();
+      if (_animatedHint.isNotEmpty ||
+          _hintCharIndex != 0 ||
+          _hintDeleting ||
+          _hintPaused) {
+        setState(() {
+          _animatedHint = '';
+          _hintCharIndex = 0;
+          _hintDeleting = false;
+          _hintPaused = false;
+        });
+      }
+    }
   }
 
   @override
@@ -214,7 +329,7 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
     ),
   ];
 
-  // ── 3. Trips Reports ────────────────────────────────────────────────────────
+  // -- 3. Trips Reports ---------------------------------------------------------
   static const List<_ReportItemDef> _tripsReports = [
     _ReportItemDef(
       type: ReportType.trip,
@@ -234,12 +349,13 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
     ),
   ];
 
-  // ── 4. Non-Sensor Fuel Reports (Manual) ─────────────────────────────────────
+  // -- 4. Non-Sensor Fuel Reports (Manual) -------------------------------------
   static const List<_ReportItemDef> _manualFuelReports = [
     _ReportItemDef(
       type: ReportType.nonSensorFuel,
       title: 'Non-Sensor Fuel Report',
-      description: 'Current fuel, fuel used, distance from entered, range & average mileage',
+      description:
+          'Current fuel, fuel used, distance from entered, range & average mileage',
       icon: Icons.local_gas_station_rounded,
       color: Color(0xFF7C3AED),
       bg: Color(0xFFF5F3FF),
@@ -247,7 +363,8 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
     _ReportItemDef(
       type: null,
       title: 'Manual Fuel Entry',
-      description: 'Log refills, baseline calibrations & odometer sync for non-sensor vehicles',
+      description:
+          'Log refills, baseline calibrations & odometer sync for non-sensor vehicles',
       icon: Icons.edit_note_rounded,
       color: Color(0xFF8B5CF6),
       bg: Color(0xFFF5F3FF),
@@ -309,7 +426,7 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
                     Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF0284C7).withOpacity(0.12),
+                        color: const Color(0xFF0284C7).withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: const Icon(Icons.show_chart_rounded,
@@ -371,7 +488,8 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
                         leading: Container(
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF0284C7).withOpacity(0.1),
+                            color:
+                                const Color(0xFF0284C7).withValues(alpha: 0.1),
                             shape: BoxShape.circle,
                           ),
                           child: const Icon(Icons.local_shipping_rounded,
@@ -434,29 +552,31 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
       const _ReportCategoryDef(
         category: ReportHubCategory.general,
         title: 'General Reports',
-        subtitle: 'Distance, Engine On/Off, Overspeed, Stoppage, Day, Consolidated & Idle Report',
+        subtitle:
+            'Distance, Engine On/Off, Overspeed, Stoppage, Day, Consolidated & Idle Report',
         icon: Icons.assessment_rounded,
         color: Color(0xFF2563EB),
-        bg: Color(0xFFEFF6FF),
+        bg: Color(0xFFDBEAFE),
         items: _generalReports,
       ),
       if (showSensorFuelSection)
         const _ReportCategoryDef(
           category: ReportHubCategory.fuel,
           title: 'Fuel Reports',
-          subtitle: 'Fuel Analytics Graph, Refill, Consumption, KMPL, LPH, Theft & Consolidated',
+          subtitle:
+              'Fuel Analytics Graph, Refill, Consumption, KMPL, LPH, Theft & Consolidated',
           icon: Icons.local_gas_station_rounded,
-          color: Color(0xFF059669),
-          bg: Color(0xFFECFDF5),
+          color: Color(0xFF10B981),
+          bg: Color(0xFFD1FAE5),
           items: _fuelReports,
         ),
       const _ReportCategoryDef(
         category: ReportHubCategory.nonSensorFuel,
         title: 'Non-Sensor Fuel Reports',
-        subtitle: 'Non-Sensor Fuel analytics & Manual Fuel Entry logs',
+        subtitle: 'Non-Sensor Fuel Analytics & Manual Fuel Entry Logs',
         icon: Icons.edit_note_rounded,
-        color: Color(0xFF7C3AED),
-        bg: Color(0xFFF5F3FF),
+        color: Color(0xFF8B5CF6),
+        bg: Color(0xFFEDE9FE),
         items: _manualFuelReports,
       ),
       const _ReportCategoryDef(
@@ -465,10 +585,119 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
         subtitle: 'Automated Trips & Geofence Corridor Trips',
         icon: Icons.alt_route_rounded,
         color: Color(0xFF4F46E5),
-        bg: Color(0xFFEEF2FF),
+        bg: Color(0xFFE0E7FF),
         items: _tripsReports,
       ),
     ];
+  }
+
+  void _recordRecentReport(_ReportItemDef item) {
+    final String key = item.isFuelGraph
+        ? '__fuel_graph__'
+        : (item.isManualFuel
+            ? '__manual_fuel__'
+            : (item.type?.name ?? item.title));
+    _recentReportKeys.remove(key);
+    _recentReportKeys.insert(0, key);
+    if (_recentReportKeys.length > _maxRecentReports) {
+      _recentReportKeys.removeRange(
+          _maxRecentReports, _recentReportKeys.length);
+    }
+  }
+
+  _ReportItemDef? _itemByRecentKey(
+      String key, List<_ReportCategoryDef> categories) {
+    for (final _ReportCategoryDef cat in categories) {
+      for (final _ReportItemDef item in cat.items) {
+        final String itemKey = item.isFuelGraph
+            ? '__fuel_graph__'
+            : (item.isManualFuel
+                ? '__manual_fuel__'
+                : (item.type?.name ?? item.title));
+        if (itemKey == key) return item;
+      }
+    }
+    return null;
+  }
+
+  void _handleReportTap(_ReportItemDef item) {
+    setState(() {
+      _recordRecentReport(item);
+    });
+    if (item.isFuelGraph) {
+      _showFuelGraphVehiclePicker(context);
+      return;
+    }
+    if (item.isManualFuel) {
+      _openManualFuelEntry(context);
+      return;
+    }
+    if (item.type == null) return;
+
+    final DateTime now = DateTime.now();
+    final bool isConsolidated = item.type == ReportType.consolidated ||
+        item.type == ReportType.fuelConsolidated;
+    final bool isYesterdayDefault =
+        isConsolidated || item.type == ReportType.dailyTrip;
+
+    final DateTime yesterday = now.subtract(const Duration(days: 1));
+    final DateTime yesterdayDate =
+        DateTime(yesterday.year, yesterday.month, yesterday.day);
+    final DateTime defaultStart = isYesterdayDefault
+        ? DateTime(yesterday.year, yesterday.month, yesterday.day, 0, 0, 0)
+        : DateTime(now.year, now.month, now.day, 0, 0, 0);
+    final DateTime defaultEnd = isYesterdayDefault
+        ? DateTime(yesterday.year, yesterday.month, yesterday.day, 23, 59, 59)
+        : DateTime(now.year, now.month, now.day, 23, 59, 59);
+
+    final DateTime maxDate =
+        isConsolidated ? yesterdayDate : DateTime(now.year, now.month, now.day);
+
+    bool isAfterDay(DateTime d, DateTime limit) =>
+        DateTime(d.year, d.month, d.day).isAfter(limit);
+
+    final DateTime initialStart = (isYesterdayDefault &&
+            (_selectedStartDate == null ||
+                isAfterDay(_selectedStartDate!, yesterdayDate)))
+        ? defaultStart
+        : (_selectedStartDate ?? defaultStart);
+    final DateTime initialEnd = (isYesterdayDefault &&
+            (_selectedEndDate == null ||
+                isAfterDay(_selectedEndDate!, yesterdayDate)))
+        ? defaultEnd
+        : (_selectedEndDate ?? defaultEnd);
+
+    showReportDatePickerDialog(
+      context: context,
+      title: item.title,
+      primaryColor: item.color,
+      initialStart: initialStart,
+      initialEnd: initialEnd,
+      maxDate: maxDate,
+      onApply: (DateTime start, DateTime end) {
+        setState(() {
+          _selectedType = item.type;
+          _selectedStartDate = start;
+          _selectedEndDate = end;
+        });
+      },
+    );
+  }
+
+  List<_SearchResult> _filteredResults(List<_ReportCategoryDef> categories) {
+    final String q = _searchQuery.toLowerCase();
+    if (q.isEmpty) return const <_SearchResult>[];
+    final List<_SearchResult> out = <_SearchResult>[];
+    for (final _ReportCategoryDef cat in categories) {
+      for (final _ReportItemDef item in cat.items) {
+        final String hay =
+            '${item.title} ${item.description} ${cat.title}'.toLowerCase();
+        if (hay.contains(q)) {
+          out.add(_SearchResult(category: cat, item: item));
+        }
+      }
+    }
+    return out;
   }
 
   @override
@@ -483,12 +712,10 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
         ? initialVehicle.hasHardwareFuelSensor
         : fleetState.vehicles.any((v) => v.hasHardwareFuelSensor);
 
-    // If an individual report table is selected, show ReportDetailScreen
     if (_selectedType != null) {
       if (_selectedType!.isFuelReport &&
           _selectedType != ReportType.nonSensorFuel &&
           !showSensorFuelSection) {
-        // Automatically block sensor fuel reports for non-sensor customers/vehicles
         _selectedType = null;
       } else {
         return PopScope(
@@ -530,10 +757,11 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
     }
 
     final _ReportCategoryDef? activeCategoryDef = _selectedCategory != null
-        ? categories
-            .where((c) => c.category == _selectedCategory)
-            .firstOrNull
+        ? categories.where((c) => c.category == _selectedCategory).firstOrNull
         : null;
+
+    final int totalReports = categories.fold<int>(
+        0, (int sum, _ReportCategoryDef c) => sum + c.items.length);
 
     return PopScope(
       canPop: activeCategoryDef == null,
@@ -546,7 +774,7 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
       },
       child: Scaffold(
         backgroundColor:
-            isDark ? const Color(0xFF0F172A) : const Color(0xFFEDF1F7),
+            isDark ? const Color(0xFF0F172A) : const Color(0xFFF5F7FA),
         appBar: AppBar(
           title: Text(
             activeCategoryDef?.title ?? 'Reports',
@@ -559,7 +787,7 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
           ),
           elevation: 0,
           backgroundColor:
-              isDark ? const Color(0xFF162036) : const Color(0xFFEDF1F7),
+              isDark ? const Color(0xFF162036) : const Color(0xFFF5F7FA),
           foregroundColor: isDark ? Colors.white : const Color(0xFF0F172A),
           surfaceTintColor: Colors.transparent,
           leading: IconButton(
@@ -576,9 +804,28 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
               }
             },
           ),
+          actions: [
+            IconButton(
+              tooltip: 'Help',
+              icon: Icon(
+                Icons.help_outline_rounded,
+                color:
+                    isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+              ),
+              onPressed: () {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                        'Tip: Search or pick a category, then choose a date range to run a report.'),
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+              },
+            ),
+          ],
         ),
         body: activeCategoryDef == null
-            ? _buildCategoriesBody(categories, isDark)
+            ? _buildCategoriesBody(categories, isDark, totalReports)
             : _buildCategoryItemsBody(activeCategoryDef, isDark),
       ),
     );
@@ -587,139 +834,605 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
   Widget _buildCategoriesBody(
     List<_ReportCategoryDef> categories,
     bool isDark,
+    int totalReports,
   ) {
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) {
-        final bool useGrid = constraints.maxWidth >= 680;
-        return ListView(
-          physics: const BouncingScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 48),
+    final List<_SearchResult> searchResults = _filteredResults(categories);
+    final bool searching = _searchQuery.isNotEmpty;
+
+    return ListView(
+      physics: const BouncingScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(2, 0, 2, 10),
+          child: Text(
+            'Select a category or search all $totalReports reports',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w500,
+              color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+            ),
+          ),
+        ),
+        _buildSearchBar(isDark),
+        const SizedBox(height: 12),
+        _buildSummaryStrip(categories, isDark, totalReports),
+        const SizedBox(height: 14),
+        if (searching) ...[
+          _buildSearchResults(searchResults, isDark),
+        ] else ...[
+          for (int i = 0; i < categories.length; i++) ...[
+            _buildCategoryCard(categories[i], isDark),
+            if (i < categories.length - 1) const SizedBox(height: 12),
+          ],
+          const SizedBox(height: 18),
+          _buildQuickAccessSection(categories, isDark),
+          const SizedBox(height: 14),
+          _buildTipBanner(isDark),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildSearchBar(bool isDark) {
+    final bool focused = _searchFocusNode.hasFocus;
+    const Color accent = Color(0xFF6366F1); // indigo
+    const Color accent2 = Color(0xFF06B6D4); // cyan
+    final Color borderColor = focused
+        ? accent
+        : (isDark ? const Color(0xFF818CF8) : const Color(0xFFA5B4FC));
+    final String animated =
+        _animatedHint.isEmpty ? 'Idle Report' : _animatedHint;
+    final String hint = (_searchQuery.isEmpty && !focused)
+        ? 'Search "$animated|"'
+        : 'Search reports (e.g., Theft, Overspeed, Idle...)';
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: isDark
+              ? const [Color(0xFF1E2648), Color(0xFF162B3A)]
+              : const [Color(0xFFEEF2FF), Color(0xFFE6FAFD)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: borderColor, width: focused ? 1.8 : 1.3),
+        boxShadow: [
+          BoxShadow(
+            color: accent.withValues(
+                alpha: isDark ? 0.28 : (focused ? 0.18 : 0.12)),
+            blurRadius: focused ? 18 : 12,
+            offset: const Offset(0, 4),
+          ),
+          BoxShadow(
+            color: accent2.withValues(alpha: isDark ? 0.12 : 0.07),
+            blurRadius: 22,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: TextField(
+        controller: _searchController,
+        focusNode: _searchFocusNode,
+        style: TextStyle(
+          fontSize: 14,
+          color: isDark ? Colors.white : const Color(0xFF0F172A),
+        ),
+        decoration: InputDecoration(
+          hintText: hint,
+          hintStyle: TextStyle(
+            fontSize: 13.5,
+            color: isDark ? const Color(0xFF9AA9C2) : const Color(0xFF5B6F92),
+          ),
+          prefixIcon: Icon(
+            Icons.search_rounded,
+            color:
+                focused ? accent : (isDark ? const Color(0xFFA5B4FC) : accent),
+          ),
+          suffixIcon: _searchQuery.isNotEmpty
+              ? IconButton(
+                  tooltip: 'Clear',
+                  icon: Icon(
+                    Icons.close_rounded,
+                    size: 20,
+                    color: isDark
+                        ? const Color(0xFFCBD5E1)
+                        : const Color(0xFF64748B),
+                  ),
+                  onPressed: () => _searchController.clear(),
+                )
+              : null,
+          border: InputBorder.none,
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSummaryStrip(
+    List<_ReportCategoryDef> categories,
+    bool isDark,
+    int totalReports,
+  ) {
+    final Color border =
+        isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
+    final Color labelColor =
+        isDark ? const Color(0xFF94A3B8) : const Color(0xFF6B7280);
+    final Color valueColor = isDark ? Colors.white : const Color(0xFF0F172A);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF162036) : Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: border),
+      ),
+      child: IntrinsicHeight(
+        child: Row(
+          children: [
+            Expanded(
+              flex: 2,
+              child: _summaryCell(
+                value: '$totalReports',
+                label: 'Total Reports',
+                valueColor: valueColor,
+                labelColor: labelColor,
+              ),
+            ),
+            VerticalDivider(width: 20, thickness: 1, color: border),
+            Expanded(
+              flex: 2,
+              child: _summaryCell(
+                value: '${categories.length}',
+                label: 'Categories',
+                valueColor: const Color(0xFF2563EB),
+                labelColor: labelColor,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _summaryCell({
+    required String value,
+    required String label,
+    required Color valueColor,
+    required Color labelColor,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Text(
+          value,
+          style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: valueColor,
+              height: 1.1),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+              fontSize: 11.5, color: labelColor, fontWeight: FontWeight.w500),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSearchResults(List<_SearchResult> results, bool isDark) {
+    if (results.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF162036) : Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+              color:
+                  isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.search_off_rounded,
+                color:
+                    isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'No reports match "$_searchQuery". Try Theft, Overspeed, Idle, or Trips.',
+                style: TextStyle(
+                    fontSize: 13,
+                    color: isDark
+                        ? const Color(0xFF94A3B8)
+                        : const Color(0xFF64748B)),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF162036) : Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0)),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(4, 2, 4, 14),
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
               child: Text(
-                'Select a report category to view available reports',
+                '${results.length} result${results.length == 1 ? '' : 's'}',
                 style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color:
-                      isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: isDark
+                      ? const Color(0xFF94A3B8)
+                      : const Color(0xFF64748B),
                 ),
               ),
             ),
-            if (useGrid)
-              Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                children: categories.map((cat) {
-                  final double cardWidth = (constraints.maxWidth - 28 - 12) / 2;
-                  return SizedBox(
-                    width: cardWidth,
-                    child: _buildCategoryCard(cat, isDark),
-                  );
-                }).toList(),
-              )
-            else
-              Column(
-                children: [
-                  for (int i = 0; i < categories.length; i++) ...[
-                    _buildCategoryCard(categories[i], isDark),
-                    if (i < categories.length - 1) const SizedBox(height: 12),
-                  ],
-                ],
-              ),
+            const Divider(height: 1),
+            for (int i = 0; i < results.length; i++) ...[
+              _buildSearchResultRow(results[i], isDark),
+              if (i < results.length - 1)
+                Divider(
+                  height: 1,
+                  thickness: 0.8,
+                  indent: 58,
+                  endIndent: 14,
+                  color: isDark
+                      ? const Color(0xFF1E293B)
+                      : const Color(0xFFF1F5F9),
+                ),
+            ],
           ],
-        );
-      },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSearchResultRow(_SearchResult result, bool isDark) {
+    final _ReportItemDef item = result.item;
+    final _ReportCategoryDef cat = result.category;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => _handleReportTap(item),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              Icon(item.icon, size: 20, color: cat.color),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.title,
+                      softWrap: true,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: isDark ? Colors.white : const Color(0xFF1E293B),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      cat.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: 11.5,
+                          color: cat.color,
+                          fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded,
+                  size: 20,
+                  color: isDark
+                      ? const Color(0xFF64748B)
+                      : const Color(0xFF94A3B8)),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
   Widget _buildCategoryCard(_ReportCategoryDef cat, bool isDark) {
     return Material(
       color: isDark ? const Color(0xFF162036) : Colors.white,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(14),
       elevation: 0,
       child: InkWell(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(14),
         onTap: () {
           setState(() {
             _selectedCategory = cat.category;
           });
         },
         child: Container(
-          padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-              width: 1,
+              color: isDark ? const Color(0xFF334155) : const Color(0xFFE5E7EB),
             ),
             boxShadow: [
               BoxShadow(
-                color: const Color(0xFF0F172A).withOpacity(isDark ? 0.25 : 0.04),
-                blurRadius: 12,
+                color: const Color(0xFF0F172A)
+                    .withValues(alpha: isDark ? 0.22 : 0.04),
+                blurRadius: 10,
                 offset: const Offset(0, 3),
               ),
             ],
           ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(width: 4, color: cat.color),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Row(
+                        children: [
+                          Icon(cat.icon, color: cat.color, size: 24),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    cat.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    softWrap: false,
+                                    style: TextStyle(
+                                      fontSize: 15.5,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -0.2,
+                                      color: isDark
+                                          ? Colors.white
+                                          : const Color(0xFF0F172A),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 9, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: isDark
+                                        ? cat.color.withValues(alpha: 0.16)
+                                        : cat.bg,
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    '${cat.items.length} Reports',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: cat.color,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            size: 22,
+                            color: isDark
+                                ? const Color(0xFF64748B)
+                                : const Color(0xFF94A3B8),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildQuickAccessSection(
+      List<_ReportCategoryDef> categories, bool isDark) {
+    final List<_ReportItemDef> defaults = <_ReportItemDef>[];
+    for (final String key in <String>[
+      '__fuel_graph__',
+      ReportType.stoppages.name
+    ]) {
+      final _ReportItemDef? item = _itemByRecentKey(key, categories);
+      if (item != null) defaults.add(item);
+    }
+    if (defaults.length < 2) {
+      for (final _ReportCategoryDef cat in categories) {
+        for (final _ReportItemDef item in cat.items) {
+          if (!defaults.any((d) => d.title == item.title)) {
+            defaults.add(item);
+          }
+          if (defaults.length == 2) break;
+        }
+        if (defaults.length == 2) break;
+      }
+    }
+
+    final List<_ReportItemDef> recent = <_ReportItemDef>[];
+    for (final String key in _recentReportKeys) {
+      final _ReportItemDef? item = _itemByRecentKey(key, categories);
+      if (item != null && !recent.any((r) => r.title == item.title)) {
+        recent.add(item);
+      }
+      if (recent.length == 2) break;
+    }
+
+    final _ReportItemDef first = recent.isNotEmpty
+        ? recent[0]
+        : (defaults.isNotEmpty ? defaults[0] : _generalReports.first);
+    final _ReportItemDef second = recent.length > 1
+        ? recent[1]
+        : (defaults.length > 1 ? defaults[1] : first);
+
+    String labelFor(int index, _ReportItemDef item) {
+      if (recent.isEmpty) return index == 0 ? 'Most Used' : 'Suggested';
+      final int recentIndex = recent.indexWhere((r) => r.title == item.title);
+      if (recentIndex == 0) return 'Recently Viewed';
+      if (recentIndex == 1) return 'Previously Viewed';
+      return index == 0 ? 'Most Used' : 'Suggested';
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.star_rounded,
+                size: 18,
+                color:
+                    isDark ? const Color(0xFFFBBF24) : const Color(0xFFF59E0B)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Quick Access & Recent Reports',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w800,
+                  color: isDark ? Colors.white : const Color(0xFF0F172A),
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: () {
+                _searchController.clear();
+                FocusScope.of(context).unfocus();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                        'All reports are listed below by category. Use search to jump to any report.'),
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+              },
+              style: TextButton.styleFrom(
+                foregroundColor: const Color(0xFF2563EB),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: const Text('view-all',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: _quickAccessCard(
+                isDark: isDark,
+                icon: first.icon,
+                iconColor: first.color,
+                iconBg: first.bg,
+                title: first.title,
+                subtitle: labelFor(0, first),
+                onTap: () => _handleReportTap(first),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _quickAccessCard(
+                isDark: isDark,
+                icon: second.icon,
+                iconColor: second.color,
+                iconBg: second.bg,
+                title: second.title,
+                subtitle: labelFor(1, second),
+                onTap: () => _handleReportTap(second),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _quickAccessCard({
+    required bool isDark,
+    required IconData icon,
+    required Color iconColor,
+    required Color iconBg,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: isDark ? const Color(0xFF162036) : Colors.white,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+                color:
+                    isDark ? const Color(0xFF334155) : const Color(0xFFE5E7EB)),
+          ),
           child: Row(
             children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: isDark ? cat.color.withOpacity(0.18) : cat.bg,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Icon(cat.icon, color: cat.color, size: 24),
-              ),
-              const SizedBox(width: 14),
+              Icon(icon, size: 22, color: iconColor),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            cat.title,
-                            style: TextStyle(
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.2,
-                              color: isDark
-                                  ? Colors.white
-                                  : const Color(0xFF0F172A),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: isDark
-                                ? cat.color.withOpacity(0.18)
-                                : cat.bg,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            '${cat.items.length}',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w800,
-                              color: cat.color,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 5),
                     Text(
-                      cat.subtitle,
+                      title,
+                      softWrap: true,
                       style: TextStyle(
-                        fontSize: 12.2,
-                        height: 1.35,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        height: 1.25,
+                        color: isDark ? Colors.white : const Color(0xFF1E293B),
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
                         color: isDark
                             ? const Color(0xFF94A3B8)
                             : const Color(0xFF64748B),
@@ -728,17 +1441,43 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 22,
-                color: isDark
-                    ? const Color(0xFF64748B)
-                    : const Color(0xFF94A3B8),
-              ),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildTipBanner(bool isDark) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1A2335) : const Color(0xFFEEF2F6),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+            color: isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            Icons.lightbulb_outline_rounded,
+            size: 18,
+            color: isDark ? const Color(0xFFFBBF24) : const Color(0xFF64748B),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Tip: Pin your most frequently viewed reports for quick access.',
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.35,
+                color:
+                    isDark ? const Color(0xFFCBD5E1) : const Color(0xFF475569),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -787,7 +1526,8 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
             ),
             boxShadow: [
               BoxShadow(
-                color: const Color(0xFF0F172A).withOpacity( isDark ? 0.25 : 0.04),
+                color: const Color(0xFF0F172A)
+                    .withValues(alpha: isDark ? 0.25 : 0.04),
                 blurRadius: 10,
                 offset: const Offset(0, 2),
               ),
@@ -822,78 +1562,15 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        onTap: () {
-          if (item.isFuelGraph) {
-            _showFuelGraphVehiclePicker(context);
-          } else if (item.isManualFuel) {
-            _openManualFuelEntry(context);
-          } else if (item.type != null) {
-            final DateTime now = DateTime.now();
-            final bool isConsolidated = item.type == ReportType.consolidated ||
-                item.type == ReportType.fuelConsolidated;
-            final bool isYesterdayDefault =
-                isConsolidated || item.type == ReportType.dailyTrip;
-
-            final DateTime yesterday = now.subtract(const Duration(days: 1));
-            final DateTime yesterdayDate =
-                DateTime(yesterday.year, yesterday.month, yesterday.day);
-            final DateTime defaultStart = isYesterdayDefault
-                ? DateTime(yesterday.year, yesterday.month, yesterday.day, 0, 0, 0)
-                : DateTime(now.year, now.month, now.day, 0, 0, 0);
-            final DateTime defaultEnd = isYesterdayDefault
-                ? DateTime(yesterday.year, yesterday.month, yesterday.day, 23, 59, 59)
-                : DateTime(now.year, now.month, now.day, 23, 59, 59);
-
-            final DateTime maxDate = isConsolidated
-                ? yesterdayDate
-                : DateTime(now.year, now.month, now.day);
-
-            bool isAfterDay(DateTime d, DateTime limit) =>
-                DateTime(d.year, d.month, d.day).isAfter(limit);
-
-            final DateTime initialStart = (isYesterdayDefault &&
-                    (_selectedStartDate == null ||
-                        isAfterDay(_selectedStartDate!, yesterdayDate)))
-                ? defaultStart
-                : (_selectedStartDate ?? defaultStart);
-            final DateTime initialEnd = (isYesterdayDefault &&
-                    (_selectedEndDate == null ||
-                        isAfterDay(_selectedEndDate!, yesterdayDate)))
-                ? defaultEnd
-                : (_selectedEndDate ?? defaultEnd);
-
-            showReportDatePickerDialog(
-              context: context,
-              title: item.title,
-              primaryColor: item.color,
-              initialStart: initialStart,
-              initialEnd: initialEnd,
-              maxDate: maxDate,
-              onApply: (DateTime start, DateTime end) {
-                setState(() {
-                  _selectedType = item.type;
-                  _selectedStartDate = start;
-                  _selectedEndDate = end;
-                });
-              },
-            );
-          }
-        },
+        onTap: () => _handleReportTap(item),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14.5),
           child: Row(
             children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: isDark ? item.color.withOpacity(0.16) : item.bg,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  item.icon,
-                  size: 20,
-                  color: item.color,
-                ),
+              Icon(
+                item.icon,
+                size: 22,
+                color: item.color,
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -902,6 +1579,7 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
                   children: [
                     Text(
                       item.title,
+                      softWrap: true,
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
@@ -912,6 +1590,8 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> {
                     const SizedBox(height: 2),
                     Text(
                       item.description,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 12,
                         color: isDark
@@ -976,4 +1656,10 @@ class _ReportItemDef {
     this.isFuelGraph = false,
     this.isManualFuel = false,
   });
+}
+
+class _SearchResult {
+  final _ReportCategoryDef category;
+  final _ReportItemDef item;
+  const _SearchResult({required this.category, required this.item});
 }
