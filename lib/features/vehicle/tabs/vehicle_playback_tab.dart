@@ -266,6 +266,34 @@ class _VehiclePlaybackTabState extends ConsumerState<VehiclePlaybackTab>
   }
 
   /// Only show the stopped card when the stoppage is >= 5 minutes.
+  Map<String, dynamic>? get _currentRefillEvent {
+    if (_points.isEmpty || _refillEvents.isEmpty) return null;
+    final DateTime t = _currentPoint.timestamp.toUtc();
+    final StoppageEvent? stop = _isCurrentlyStopped ? _currentStoppage : null;
+    final DateTime? stopStart = stop?.startTime.toUtc().subtract(const Duration(seconds: 15));
+    final DateTime? stopEnd = stop?.endTime.toUtc().add(const Duration(seconds: 15));
+
+    for (final Map<String, dynamic> r in _refillEvents) {
+      final DateTime? start = r['startTime'] != null
+          ? DateTime.tryParse(r['startTime'].toString())?.toUtc()
+          : null;
+      if (start == null) continue;
+      if (stopStart != null && stopEnd != null && !start.isBefore(stopStart) && !start.isAfter(stopEnd)) {
+        return r;
+      }
+      final DateTime? end = r['endTime'] != null
+          ? DateTime.tryParse(r['endTime'].toString())?.toUtc()
+          : null;
+      final DateTime winStart = start.subtract(const Duration(seconds: 15));
+      final DateTime winEnd = (end ?? start.add(const Duration(seconds: 60)))
+          .add(const Duration(seconds: 15));
+      if (!t.isBefore(winStart) && !t.isAfter(winEnd)) {
+        return r;
+      }
+    }
+    return null;
+  }
+
   bool get _isCurrentlyStopped {
     if (_points.isEmpty) return false;
     final StoppageEvent? s = _currentStoppage;
@@ -371,15 +399,23 @@ class _VehiclePlaybackTabState extends ConsumerState<VehiclePlaybackTab>
         },
       );
       if (!mounted) return;
-      final dynamic rawList = res is Map<String, dynamic> ? res['data'] : null;
+      final dynamic rawList = res is List
+          ? res
+          : (res is Map ? res['data'] : null);
       if (rawList is! List) return;
       final List<Map<String, dynamic>> valid = <Map<String, dynamic>>[];
       for (final dynamic item in rawList) {
         if (item is! Map) continue;
         final Map<String, dynamic> map = Map<String, dynamic>.from(item);
-        final double? lat = (map['lat'] as num?)?.toDouble();
-        final double? lng = (map['lng'] as num?)?.toDouble();
+        final double? lat = map['lat'] is num
+            ? (map['lat'] as num).toDouble()
+            : double.tryParse(map['lat']?.toString() ?? '');
+        final double? lng = map['lng'] is num
+            ? (map['lng'] as num).toDouble()
+            : double.tryParse(map['lng']?.toString() ?? '');
         if (lat != null && lng != null && lat.isFinite && lng.isFinite && lat != 0 && lng != 0) {
+          map['lat'] = lat;
+          map['lng'] = lng;
           valid.add(map);
         }
       }
@@ -1483,6 +1519,16 @@ class _VehiclePlaybackTabState extends ConsumerState<VehiclePlaybackTab>
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
+                            if (_currentRefillEvent != null && !_isCurrentlyStopped)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: Gap.md),
+                              child: _ActiveRefillBottomCard(
+                                key: const ValueKey('active_refill_card'),
+                                refill: _currentRefillEvent!,
+                              ),
+                            ),
+                          if (_currentRefillEvent != null && !_isCurrentlyStopped)
+                            const SizedBox(height: Gap.sm),
                             if (_isCurrentlyStopped)
                             Padding(
                               padding: const EdgeInsets.symmetric(horizontal: Gap.md),
@@ -1490,6 +1536,7 @@ class _VehiclePlaybackTabState extends ConsumerState<VehiclePlaybackTab>
                                 key: const ValueKey('active_stoppage_card'),
                                 point: _currentPoint,
                                 stoppage: _currentStoppage,
+                                refill: _currentRefillEvent,
                                 vehicleId: widget.vehicleId,
                                 onSetGeofence: () {
                                   final double lat = _currentStoppage?.lat ?? _currentPoint.latitude;
@@ -3576,12 +3623,14 @@ class _ActiveStoppageBottomCard extends StatefulWidget {
     super.key,
     required this.point,
     this.stoppage,
+    this.refill,
     this.vehicleId,
     this.onSetGeofence,
   });
 
   final TrackPoint point;
   final StoppageEvent? stoppage;
+  final Map<String, dynamic>? refill;
   final String? vehicleId;
   final VoidCallback? onSetGeofence;
 
@@ -3898,6 +3947,108 @@ class _ActiveStoppageBottomCardState extends State<_ActiveStoppageBottomCard> {
                     ),
                   ),
                 ),
+                if (widget.refill != null) ...<Widget>[
+                  const Divider(height: 1, color: Color(0xFFE5E7EB)),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Builder(
+                      builder: (BuildContext context) {
+                        final Map<String, dynamic> r = widget.refill!;
+                        final double? liters = (r['liters'] as num?)?.toDouble();
+                        final double? startFuel = (r['startFuel'] as num?)?.toDouble();
+                        final double? endFuel = (r['endFuel'] as num?)?.toDouble();
+                        final DateTime? refillTime = r['startTime'] != null
+                            ? DateTime.tryParse(r['startTime'].toString())
+                            : null;
+                        return Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF0FDF4),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: const Color(0xFF16A34A).withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Row(
+                                children: <Widget>[
+                                  const Icon(
+                                    Icons.local_gas_station_rounded,
+                                    color: Color(0xFF16A34A),
+                                    size: 16,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  const Text(
+                                    'Fuel Refill',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF14532D),
+                                    ),
+                                  ),
+                                  if (refillTime != null) ...<Widget>[
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      '· ${_formatTime(refillTime)}',
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        color: Color(0xFF166534),
+                                      ),
+                                    ),
+                                  ],
+                                  const Spacer(),
+                                  if (liters != null)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF16A34A),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Text(
+                                        '+${liters.toStringAsFixed(1)} L',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 11.5,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Row(
+                                children: <Widget>[
+                                  Expanded(
+                                    child: Text(
+                                      'Before: ${startFuel != null ? '${startFuel.toStringAsFixed(1)} L' : '—'}',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFF1E293B),
+                                      ),
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: Text(
+                                      'After: ${endFuel != null ? '${endFuel.toStringAsFixed(1)} L' : '—'}',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFF1E293B),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
                 const Divider(height: 1, color: Color(0xFFE5E7EB)),
                 // Set Geofence Action Row
                 InkWell(
@@ -4198,6 +4349,158 @@ class _RefillPin extends StatelessWidget {
           color: Colors.white,
           size: 16,
         ),
+      ),
+    );
+  }
+}
+
+class _ActiveRefillBottomCard extends StatelessWidget {
+  const _ActiveRefillBottomCard({required this.refill, super.key});
+
+  final Map<String, dynamic> refill;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final bool isDark = theme.brightness == Brightness.dark;
+    final double? liters = (refill['liters'] as num?)?.toDouble();
+    final double? startFuel = (refill['startFuel'] as num?)?.toDouble();
+    final double? endFuel = (refill['endFuel'] as num?)?.toDouble();
+    final String? address = refill['address']?.toString();
+    final double? lat = (refill['lat'] as num?)?.toDouble();
+    final double? lng = (refill['lng'] as num?)?.toDouble();
+    final DateTime? startTime = refill['startTime'] != null
+        ? DateTime.tryParse(refill['startTime'].toString())
+        : null;
+
+    final String locationText = (address != null && address.trim().isNotEmpty)
+        ? address.trim()
+        : (lat != null && lng != null
+            ? '${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)}'
+            : 'Location unavailable');
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF0F1F17) : const Color(0xFFF0FDF4),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: const Color(0xFF16A34A).withValues(alpha: 0.45),
+          width: 1.2,
+        ),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x26000000),
+            blurRadius: 12,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF16A34A).withValues(alpha: 0.16),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.local_gas_station_rounded,
+                  color: Color(0xFF16A34A),
+                  size: 18,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      'Fuel Refill',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: isDark ? Colors.white : const Color(0xFF14532D),
+                      ),
+                    ),
+                    if (startTime != null)
+                      Text(
+                        '${_formatDateShort(startTime)} · ${_formatTime(startTime)}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: isDark ? Colors.white70 : const Color(0xFF166534),
+                          fontSize: 11,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (liters != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF16A34A),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Text(
+                    '+${liters.toStringAsFixed(1)} L',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  'Before: ${startFuel != null ? '${startFuel.toStringAsFixed(1)} L' : '—'}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Expanded(
+                child: Text(
+                  'After: ${endFuel != null ? '${endFuel.toStringAsFixed(1)} L' : '—'}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Icon(
+                Icons.location_on_outlined,
+                size: 14,
+                color: isDark ? Colors.white60 : const Color(0xFF166534),
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  locationText,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: isDark ? Colors.white70 : const Color(0xFF166534),
+                    fontSize: 11.5,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
