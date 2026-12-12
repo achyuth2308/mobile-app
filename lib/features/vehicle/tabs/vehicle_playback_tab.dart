@@ -128,6 +128,7 @@ class _VehiclePlaybackTabState extends ConsumerState<VehiclePlaybackTab>
   List<bool> _pointGaps = <bool>[];
   List<double> _cumulativeDistances = <double>[];
   List<StoppageEvent> _stoppages = <StoppageEvent>[];
+  List<Map<String, dynamic>> _refillEvents = <Map<String, dynamic>>[];
   bool _loading = false;
   String? _error;
 
@@ -357,6 +358,37 @@ class _VehiclePlaybackTabState extends ConsumerState<VehiclePlaybackTab>
     super.dispose();
   }
 
+  /// Best-effort fetch of confirmed fuel refill events for the selected range
+  /// (same endpoint as Fuel Refill Report, non-blocking).
+  Future<void> _fetchRefillEvents(DateTime startQuery, DateTime endQuery) async {
+    try {
+      final dynamic res = await ref.read(apiClientProvider).get<dynamic>(
+        '/reports/fuel-refill',
+        query: <String, dynamic>{
+          'startDate': startQuery.toUtc().toIso8601String(),
+          'endDate': endQuery.toUtc().toIso8601String(),
+          'vehicleId': widget.vehicleId,
+        },
+      );
+      if (!mounted) return;
+      final dynamic rawList = res is Map<String, dynamic> ? res['data'] : null;
+      if (rawList is! List) return;
+      final List<Map<String, dynamic>> valid = <Map<String, dynamic>>[];
+      for (final dynamic item in rawList) {
+        if (item is! Map) continue;
+        final Map<String, dynamic> map = Map<String, dynamic>.from(item);
+        final double? lat = (map['lat'] as num?)?.toDouble();
+        final double? lng = (map['lng'] as num?)?.toDouble();
+        if (lat != null && lng != null && lat.isFinite && lng.isFinite && lat != 0 && lng != 0) {
+          valid.add(map);
+        }
+      }
+      setState(() => _refillEvents = valid);
+    } catch (_) {
+      // Non-blocking: never fail history playback if refill fetch fails.
+    }
+  }
+
   Future<void> _load({bool autoPlay = false}) async {
     setState(() {
       _loading = true;
@@ -367,6 +399,7 @@ class _VehiclePlaybackTabState extends ConsumerState<VehiclePlaybackTab>
       _lastEncounteredStoppage = null;
       _lastZeroSpeedStopIdx = null;
       _stoppagePauseRemaining = 0.0;
+      _refillEvents = <Map<String, dynamic>>[];
     });
 
     try {
@@ -384,6 +417,8 @@ class _VehiclePlaybackTabState extends ConsumerState<VehiclePlaybackTab>
 
       final DateTime startQuery = startIstUtc.subtract(const Duration(hours: 5, minutes: 30));
       final DateTime endQuery = endIstUtc.subtract(const Duration(hours: 5, minutes: 30));
+
+      unawaited(_fetchRefillEvents(startQuery, endQuery));
 
       final List<TrackPoint> pts =
           await ref.read(vehicleRepositoryProvider).getHistory(
@@ -1708,6 +1743,116 @@ class _VehiclePlaybackTabState extends ConsumerState<VehiclePlaybackTab>
   }
 
 
+  void _onRefillTapped(Map<String, dynamic> refill) {
+    final DateTime? startTime = refill['startTime'] != null
+        ? DateTime.tryParse(refill['startTime'].toString())
+        : null;
+    if (startTime != null && _points.isNotEmpty) {
+      final int pIdx = _points.indexWhere((TrackPoint pt) =>
+          pt.timestamp.isAfter(startTime) ||
+          pt.timestamp.isAtSameMomentAs(startTime));
+      if (pIdx != -1) {
+        setState(() => _playbackProgress = pIdx.toDouble());
+        _followCamera();
+      }
+    }
+
+    final double? liters = (refill['liters'] as num?)?.toDouble();
+    final double? startFuel = (refill['startFuel'] as num?)?.toDouble();
+    final double? endFuel = (refill['endFuel'] as num?)?.toDouble();
+    final String? address = refill['address']?.toString();
+
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (BuildContext ctx) {
+        final ThemeData theme = Theme.of(ctx);
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF16A34A).withValues(alpha: 0.14),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.local_gas_station_rounded,
+                        color: Color(0xFF16A34A),
+                        size: 22,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            'Fuel Refill',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          if (startTime != null)
+                            Text(
+                              '${_formatDateShort(startTime)} · ${_formatTime(startTime)}',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (liters != null)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF16A34A),
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Text(
+                          '+${liters.toStringAsFixed(1)} L',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                if (startFuel != null && endFuel != null) ...<Widget>[
+                  const SizedBox(height: 12),
+                  Text(
+                    'Fuel Level: ${startFuel.toStringAsFixed(1)} L → ${endFuel.toStringAsFixed(1)} L',
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                ],
+                if (address != null && address.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 8),
+                  Text(
+                    address,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   List<Marker> _routeMarkers(ThemeData theme) {
     final vehicle = ref.read(vehicleByIdProvider(widget.vehicleId));
 
@@ -1829,6 +1974,20 @@ class _VehiclePlaybackTabState extends ConsumerState<VehiclePlaybackTab>
               }
             },
             child: _StoppagePin(duration: _stoppages[i].duration, number: i + 1),
+          ),
+        ),
+      // Fuel Refill Markers
+      for (final Map<String, dynamic> refill in _refillEvents)
+        Marker(
+          point: LatLng(
+            (refill['lat'] as num).toDouble(),
+            (refill['lng'] as num).toDouble(),
+          ),
+          width: 34,
+          height: 34,
+          child: GestureDetector(
+            onTap: () => _onRefillTapped(refill),
+            child: const _RefillPin(),
           ),
         ),
       Marker(
@@ -4009,6 +4168,35 @@ class _WeekdayHeader extends StatelessWidget {
             fontWeight: FontWeight.w700,
             color: isDark ? Colors.white38 : const Color(0xFF94A3B8),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RefillPin extends StatelessWidget {
+  const _RefillPin();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFF16A34A),
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white, width: 2),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x40000000),
+            blurRadius: 6,
+            offset: Offset(0, 2),
+          ),
+        ],
+      ),
+      child: const Center(
+        child: Icon(
+          Icons.local_gas_station_rounded,
+          color: Colors.white,
+          size: 16,
         ),
       ),
     );
