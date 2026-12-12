@@ -670,7 +670,7 @@ class _VehiclePlaybackTabState extends ConsumerState<VehiclePlaybackTab>
     final int currentIdx = _playbackProgress.floor().clamp(0, _points.length - 1);
 
     // If entering a zero-speed stop (speed <= 2.0 or official stoppage event):
-    // Hold at 0 speed for exactly 2 seconds, then resume moving.
+    // Hold at 0 speed (5 s at a real stop, else 2 s), then resume moving.
     final bool isZeroSpeed = _points[currentIdx].speed <= 2.0;
     final StoppageEvent? s = _isCurrentlyStopped ? _currentStoppage : null;
 
@@ -685,7 +685,7 @@ class _VehiclePlaybackTabState extends ConsumerState<VehiclePlaybackTab>
         if (nextMoving > currentIdx) {
           if (s != null) _lastEncounteredStoppage = s;
           _lastZeroSpeedStopIdx = nextMoving;
-          _stoppagePauseRemaining = 2.0; // Show 0 speed for only 2 seconds then move
+          _stoppagePauseRemaining = s != null ? 5.0 : 2.0; // 5 s at a real stop so its card can be read, 2 s otherwise
           _followCamera();
           return;
         }
