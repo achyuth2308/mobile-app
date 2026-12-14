@@ -144,6 +144,9 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
             ],
           ),
           StatefulShellBranch(
+            // Built in the background with the dashboard, so the map is
+            // already loaded when the Live Map tab is opened
+            preload: true,
             routes: <RouteBase>[
               GoRoute(
                 path: '/map',

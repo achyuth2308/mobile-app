@@ -494,6 +494,28 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen>
         ? userKey
         : AppConfig.googleMapsApiKey;
 
+    // The map is preloaded before a group is chosen (and maybe before the
+    // vehicles arrive), so fit it again when either of those changes.
+    void refit() {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || widget.focusVehicleId != null) return;
+        final String? group = ref.read(fleetGroupFilterProvider);
+        final List<Vehicle> all = ref.read(fleetProvider).vehicles;
+        _fitAll(group == null || group.isEmpty || group == 'all'
+            ? all
+            : all.where((Vehicle v) => v.belongsToGroup(group)).toList());
+      });
+    }
+
+    ref.listen<String?>(fleetGroupFilterProvider, (String? before, String? after) {
+      if (before != after) refit();
+    });
+    ref.listen<FleetState>(fleetProvider, (FleetState? before, FleetState after) {
+      if ((before?.vehicles.isEmpty ?? true) && after.vehicles.isNotEmpty) {
+        refit();
+      }
+    });
+
     // Follow mode — recentre as new frames arrive, unless the user is panning.
     ref.listen<FleetState>(fleetProvider, (FleetState? _, FleetState next) {
       if (!mounted) return;
