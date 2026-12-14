@@ -996,15 +996,16 @@ class _UniversalLiveMapState extends State<UniversalLiveMap> {
         buildTileLayer(widget.style, apiKey: widget.apiKey, retina: false),
         if (allPolylines.isNotEmpty) PolylineLayer(polylines: allPolylines),
         if (widget.showTrail && widget.showFullTrail && pointMarkers.isNotEmpty)
-          MarkerLayer(markers: pointMarkers),
+          MarkerLayer(rotate: true, markers: pointMarkers),
         if (widget.markerBuilder == null)
           Builder(
             builder: (BuildContext context) => MarkerLayer(
+              rotate: true,
               markers: _groupedMarkers(context, vehicleMarkers),
             ),
           )
         else
-          MarkerLayer(markers: vehicleMarkers),
+          MarkerLayer(rotate: true, markers: vehicleMarkers),
       ],
     );
 

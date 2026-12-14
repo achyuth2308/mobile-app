@@ -1536,7 +1536,8 @@ class _VehiclePlaybackTabState extends ConsumerState<VehiclePlaybackTab>
                                     }
                                   }
                                 }
-                                if (fuelPt == null) {
+                                // No fuel meter for a vehicle without a fuel sensor
+                                if (fuelPt == null || !(vehicle?.hasFuel ?? false)) {
                                   return const SizedBox.shrink();
                                 }
                                 final bool multiTank = (fuelPt.tanks?.length ?? 0) >= 2;

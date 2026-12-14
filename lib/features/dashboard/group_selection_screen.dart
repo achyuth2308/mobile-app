@@ -34,6 +34,8 @@ class _GroupSelectionScreenState extends ConsumerState<GroupSelectionScreen> {
 
   void _selectGroup(String? groupId) {
     debugPrint('[GroupSelectionScreen] Selecting group: $groupId');
+    // A search typed earlier must not hide vehicles of the newly opened group
+    ref.read(fleetSearchProvider.notifier).state = '';
     ref.read(fleetGroupFilterProvider.notifier).state = groupId;
     if (mounted) {
       context.go('/dashboard');

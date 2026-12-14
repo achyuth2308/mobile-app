@@ -137,7 +137,14 @@ class Vehicle extends Equatable {
     final String lowerName = name.toLowerCase();
 
     // 1. Explicitly check type field first and map to available assets
-    if (lowerType == 'car' || lowerType == 'taxi' || lowerType == 'cab') {
+    if (lowerType == 'bus' ||
+        lowerType == 'coach' ||
+        lowerType == 'school_bus' ||
+        lowerType == 'minibus' ||
+        lowerType == 'mini_bus') {
+      return 'bus';
+    }
+    if (lowerType == 'car'|| lowerType == 'taxi' || lowerType == 'cab') {
       return 'car';
     }
     if (lowerType == 'generator' ||
@@ -215,6 +222,7 @@ class Vehicle extends Equatable {
     }
 
     // 2. Next, check name clues if type is generic/empty
+    if (RegExp(r'\bbus\b').hasMatch(lowerName)) return 'bus';
     if (lowerName.contains('generator') ||
         lowerName.contains('genset') ||
         lowerName.contains('dg set') ||
@@ -396,15 +404,8 @@ class Vehicle extends Equatable {
     }
     if (raw['hasFuelSensor'] == false || raw['fuelSensor'] == false) return false;
 
-    // 2. Dedicated testing fleet
-    if (orgName.trim().toLowerCase().contains('fueltesting')) return true;
-
-    // 3. Name or plate explicitly designated as fuel vehicle (e.g. AP39WB2097 FUEL)
-    final String n = name.trim().toLowerCase();
-    final String p = registrationNumber.trim().toLowerCase();
-    if (n.contains('fuel') || p.contains('fuel')) return true;
-
-    // 4. Physical hardware sensor metadata
+    // Only the sensor setup counts, never the vehicle name, plate or organisation.
+    // 2. Physical hardware sensor metadata
     if (meta is Map) {
       if (meta['hasFuelSensor'] == true ||
           meta['hasFuelSensor'] == 'YES' ||

@@ -71,6 +71,7 @@ class SecureStore {
 
   Future<String?> readFcmToken() => _secure.read(key: _kFcm);
   Future<void> writeFcmToken(String v) => _secure.write(key: _kFcm, value: v);
+  Future<void> clearFcmToken() => _secure.delete(key: _kFcm);
 
   // ── Cached user (for instant cold-start render) ──────────────────
   Future<Map<String, dynamic>?> readUser() async {

@@ -203,6 +203,7 @@ class _AppMapState extends State<AppMap> {
           ),
         if (widget.markers.isNotEmpty)
           fm.MarkerLayer(
+            rotate: true,
             markers: widget.markers.map((m) => fm.Marker(
               point: m.position,
               width: m.width,

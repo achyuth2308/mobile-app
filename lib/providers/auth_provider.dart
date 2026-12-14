@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import '../core/crashlytics/crash_reporter.dart';
 import '../core/network/api_exception.dart';
+import '../core/storage/secure_store.dart';
 import '../data/models/user.dart';
 import '../data/repositories/auth_repository.dart';
 import 'core_providers.dart';
@@ -209,19 +210,13 @@ class AuthController extends Notifier<AuthState> {
     // Clear fleet data to prevent data leak to next user
     ref.read(fleetProvider.notifier).clear();
 
-    final String? orgId = state.user?.orgId;
-    if (orgId != null && orgId.isNotEmpty) {
-      // Push topic cleanup is best-effort and must not block logout.
-      unawaited(Future<void>(() async {
-        try {
-          await ref.read(authRepositoryProvider).unregisterDevice(
-                await ref.read(secureStoreProvider).readFcmToken() ?? '',
-              );
-          final FirebaseMessaging fcm = FirebaseMessaging.instance;
-          await fcm.unsubscribeFromTopic('org_$orgId');
-          await fcm.deleteToken();
-        } catch (_) {}
-      }));
+    // Remove this phone's push token while the session is still valid, so the
+    // server stops sending to it. Time-limited so it cannot block logout.
+    if (!kIsWeb) {
+      try {
+        await _removePushToken(state.user?.orgId)
+            .timeout(const Duration(seconds: 6));
+      } catch (_) {}
     }
 
     await _repo.logout();
@@ -230,25 +225,39 @@ class AuthController extends Notifier<AuthState> {
     state = const AuthState(stage: AuthStage.unauthenticated);
   }
 
+  Future<void> _removePushToken(String? orgId) async {
+    final SecureStore store = ref.read(secureStoreProvider);
+    final String token = await store.readFcmToken() ?? '';
+    if (token.isNotEmpty) {
+      await ref.read(authRepositoryProvider).unregisterDevice(token);
+    }
+    await store.clearFcmToken();
+    final FirebaseMessaging fcm = FirebaseMessaging.instance;
+    if (orgId != null && orgId.isNotEmpty) {
+      await fcm.unsubscribeFromTopic('org_$orgId');
+    }
+    await fcm.deleteToken();
+  }
+
   /// Registers this device for push once a session exists.
   Future<void> _afterLogin(AppUser user) async {
     // Associate all subsequent Crashlytics reports with this user's internal ID.
     // We send only id + role — never name, email, or phone.
     unawaited(CrashReporter.setUserContext(user));
     try {
+      // Always ask Firebase for the current token. A saved copy can be one that
+      // was destroyed at the last logout, which silently stops notifications.
       String? fcm;
-      try {
-        fcm = await ref.read(secureStoreProvider).readFcmToken();
-      } catch (_) {}
-
-      // Fallback: On mobile (Android/iOS), if local cache is empty, fetch live token from Firebase
-      if (!kIsWeb && (fcm == null || fcm.isEmpty)) {
+      if (!kIsWeb) {
         try {
           fcm = await FirebaseMessaging.instance.getToken();
           if (fcm != null && fcm.isNotEmpty) {
             await ref.read(secureStoreProvider).writeFcmToken(fcm);
           }
         } catch (_) {}
+        if (fcm == null || fcm.isEmpty) {
+          fcm = await ref.read(secureStoreProvider).readFcmToken();
+        }
       }
 
       if (!kIsWeb && fcm != null && fcm.isNotEmpty) {

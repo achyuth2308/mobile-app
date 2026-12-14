@@ -25,6 +25,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   final ScrollController _scroll = ScrollController();
 
   @override
+  void initState() {
+    super.initState();
+    // The box must always show the search that is filtering the list
+    _search.text = ref.read(fleetSearchProvider);
+  }
+
+  @override
   void dispose() {
     _search.dispose();
     _scroll.dispose();
@@ -46,6 +53,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           (g) => g?.id == activeGroupId || g?.name == activeGroupId,
           orElse: () => null,
         );
+    // Search cleared elsewhere (a group was picked): empty the box too
+    ref.listen<String>(fleetSearchProvider, (String? before, String after) {
+      if (after.isEmpty && _search.text.isNotEmpty) {
+        _search.clear();
+        setState(() {});
+      }
+    });
     final String groupDisplayName =
         selectedGroup?.name ?? (activeGroupId ?? 'All Vehicles');
 
