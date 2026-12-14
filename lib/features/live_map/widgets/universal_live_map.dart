@@ -201,6 +201,14 @@ class _UniversalLiveMapState extends State<UniversalLiveMap> {
       }
     }
 
+    // A different vehicle became active: forget the previous one's position,
+    // otherwise the new one is drawn there until it next moves.
+    final String? oldActiveId = oldWidget.selectedId ??
+        oldWidget.followingId ??
+        oldWidget.pendingFocusId ??
+        (oldWidget.vehicles.isNotEmpty ? oldWidget.vehicles.first.id : null);
+    if (oldActiveId != activeId) _activeVisualPos = null;
+
     if (widget.followingId != oldWidget.followingId) {
       _autoResumeTimer?.cancel();
       _autoResumeTimer = null;

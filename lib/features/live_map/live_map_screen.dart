@@ -388,6 +388,7 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen>
           MapStyle.terrain,
         ];
         return Dialog(
+          backgroundColor: theme.colorScheme.surface,
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           elevation: 8,
@@ -418,68 +419,63 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen>
                     ],
                   ),
                   const SizedBox(height: 16),
-                  ...styles.map((MapStyle s) {
-                    final bool isSelected = s == _style;
-                    return InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: () async {
+                  // Three equal choices side by side
+                  Row(
+                    children: <Widget>[
+                      for (final MapStyle s in styles) ...<Widget>[
+                        if (s != styles.first) const SizedBox(width: 8),
+                        Expanded(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () async {
                         Navigator.pop(ctx);
                         setState(() {
                           _style = s;
                         });
                         await ref.read(secureStoreProvider).setMapType(s.name);
                       },
-                      child: Container(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 12),
-                        decoration: BoxDecoration(
-                          color: isSelected
-                              ? theme.colorScheme.primary.withValues(alpha: 0.1)
-                              : theme.colorScheme.surfaceContainerHighest
-                                  .withValues(alpha: 0.3),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: isSelected
-                                ? theme.colorScheme.primary
-                                : Colors.transparent,
-                            width: 1.5,
+                            child: Container(
+                              height: 88,
+                              decoration: BoxDecoration(
+                                color: s == _style
+                                    ? const Color(0xFF0F172A)
+                                    : theme.colorScheme.surface,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: Colors.black54),
+                              ),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: <Widget>[
+                                  Icon(
+                                    s.icon,
+                                    size: 28,
+                                    color: s == _style
+                                        ? Colors.white
+                                        : theme.colorScheme.onSurface,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    switch (s) {
+                                      MapStyle.satellite => 'Satellite',
+                                      MapStyle.terrain => 'Terrain',
+                                      _ => 'Google',
+                                    },
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: s == _style
+                                          ? Colors.white
+                                          : theme.colorScheme.onSurface,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
                         ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              s.icon,
-                              color: isSelected
-                                  ? theme.colorScheme.primary
-                                  : theme.colorScheme.onSurfaceVariant,
-                              size: 22,
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Text(
-                                s.label,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  fontWeight: isSelected
-                                      ? FontWeight.w600
-                                      : FontWeight.normal,
-                                  color: isSelected
-                                      ? theme.colorScheme.primary
-                                      : theme.colorScheme.onSurface,
-                                ),
-                              ),
-                            ),
-                            if (isSelected)
-                              Icon(
-                                Icons.check_circle_rounded,
-                                color: theme.colorScheme.primary,
-                                size: 20,
-                              ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }),
+                      ],
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -1243,17 +1239,18 @@ class _MapButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Color fill = isActive ? activeColor : backgroundColor;
+    // Plain white buttons; only a switched-on button is filled with colour
+    final Color fill = isActive ? activeColor : Colors.white;
 
     return Tooltip(
       message: tooltip,
       child: Material(
-        elevation: 4,
-        shadowColor: Colors.black38,
+        elevation: 2,
+        shadowColor: Colors.black26,
         shape: CircleBorder(
           side: BorderSide(
-            color: Colors.white.withValues(alpha: 0.92),
-            width: isActive ? 2.0 : 1.5,
+            color: isActive ? activeColor : Colors.black54,
+            width: 1,
           ),
         ),
         color: fill,
@@ -1268,7 +1265,7 @@ class _MapButton extends StatelessWidget {
               child: Icon(
                 icon,
                 size: 20,
-                color: Colors.white,
+                color: isActive ? Colors.white : const Color(0xFF0F172A),
               ),
             ),
           ),
