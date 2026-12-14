@@ -1539,9 +1539,18 @@ class _VehiclePlaybackTabState extends ConsumerState<VehiclePlaybackTab>
                                 if (fuelPt == null) {
                                   return const SizedBox.shrink();
                                 }
-                                return Padding(
-                                  padding: const EdgeInsets.only(left: 10),
-                                  child: _PlaybackFuelPill(point: fuelPt),
+                                final bool multiTank = (fuelPt.tanks?.length ?? 0) >= 2;
+                                return Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    const SizedBox(width: 10),
+                                    _FuelGauge(litres: _fuelLitres(fuelPt), tankCapacity: _tankCapacity()),
+                                    // Per-tank values stay visible on vehicles with more than one tank
+                                    if (multiTank) ...<Widget>[
+                                      const SizedBox(width: 10),
+                                      _PlaybackFuelPill(point: fuelPt),
+                                    ],
+                                  ],
                                 );
                               },
                             ),
@@ -1845,6 +1854,38 @@ class _VehiclePlaybackTabState extends ConsumerState<VehiclePlaybackTab>
       _followCamera();
     }
     _showRefillCard(refill);
+  }
+
+  /// Total litres at a point; vehicles with several tanks are added up.
+  double _fuelLitres(TrackPoint p) {
+    final Map<String, dynamic>? tanks = p.tanks;
+    if (tanks != null && tanks.length >= 2) {
+      double total = 0;
+      for (final dynamic t in tanks.values) {
+        if (t is Map) {
+          total += double.tryParse((t['litres'] ?? t['sensor1Litres'] ?? '').toString()) ?? 0;
+        }
+      }
+      if (total > 0) return total;
+    }
+    return p.fuel ?? 0;
+  }
+
+  /// Tank size from the vehicle settings; null when it was never entered.
+  double? _tankCapacity() {
+    final Map<String, dynamic>? raw = ref.read(vehicleByIdProvider(widget.vehicleId))?.raw;
+    if (raw == null) return null;
+    final dynamic meta = raw['metadata'];
+    final dynamic cfg = meta is Map ? meta['fuelConfig'] : null;
+    for (final dynamic v in <dynamic>[
+      raw['tankCapacity'],
+      meta is Map ? meta['tankSize'] : null,
+      cfg is Map ? cfg['tankSize'] : null,
+    ]) {
+      final double? n = double.tryParse(v?.toString() ?? '');
+      if (n != null && n > 0) return n;
+    }
+    return null;
   }
 
   List<Marker> _routeMarkers(ThemeData theme) {
@@ -2679,6 +2720,87 @@ class _SpeedGauge extends StatelessWidget {
               ),
               const Text(
                 'Km/h',
+                style: TextStyle(
+                  fontSize: 8,
+                  color: Color(0xFF888888),
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Round fuel meter, styled like the speedometer. The arc is the share of the tank.
+class _FuelGauge extends StatelessWidget {
+  const _FuelGauge({required this.litres, required this.tankCapacity});
+
+  final double litres;
+  final double? tankCapacity;
+
+  @override
+  Widget build(BuildContext context) {
+    final double? tank = tankCapacity;
+    final double fraction = tank == null ? 0 : (litres / tank).clamp(0.0, 1.0);
+    final Color arcColor = tank == null
+        ? const Color(0xFF0284C7)
+        : fraction < 0.2
+            ? AppColors.danger
+            : fraction < 0.4
+                ? AppColors.idle
+                : AppColors.moving;
+
+    return Container(
+      width: 96,
+      height: 96,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        shape: BoxShape.circle,
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.18),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Stack(
+        alignment: Alignment.center,
+        children: <Widget>[
+          SizedBox(
+            width: 80,
+            height: 80,
+            child: CustomPaint(
+              painter: _ArcPainter(fraction: fraction, color: arcColor),
+            ),
+          ),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              const Text(
+                'FUEL',
+                style: TextStyle(
+                  fontSize: 8,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF888888),
+                  letterSpacing: 1,
+                ),
+              ),
+              const SizedBox(height: 1),
+              Text(
+                litres.toStringAsFixed(0),
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  color: arcColor,
+                  height: 1,
+                ),
+              ),
+              const Text(
+                'Ltrs',
                 style: TextStyle(
                   fontSize: 8,
                   color: Color(0xFF888888),
