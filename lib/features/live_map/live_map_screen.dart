@@ -320,7 +320,9 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen>
         bounds: LatLngBounds.fromPoints(located
             .map((Vehicle v) => LatLng(v.latitude!, v.longitude!))
             .toList()),
-        padding: const EdgeInsets.all(20.0),
+        // Room for the header and for the name boxes under each bubble
+        padding: const EdgeInsets.fromLTRB(100, 130, 100, 130),
+        maxZoom: 16,
       ));
     }
   }
@@ -337,7 +339,7 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen>
         } else {
           _map.fitCamera(CameraFit.bounds(
             bounds: LatLngBounds.fromPoints(points),
-            padding: const EdgeInsets.all(20.0),
+        padding: const EdgeInsets.all(20.0),
           ));
         }
       }
@@ -591,7 +593,7 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen>
                           } else if (_pendingFocusId != null) {
                             _focusVehicle(_pendingFocusId);
                           } else {
-                            _fitAll(vehicles);
+                            _fitAll(visibleVehicles);
                           }
                         }
 
@@ -639,7 +641,7 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen>
                           } else if (_pendingFocusId != null) {
                             _focusVehicle(_pendingFocusId);
                           } else {
-                            _fitAll(vehicles);
+                            _fitAll(visibleVehicles);
                           }
                         }
 
@@ -826,7 +828,7 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen>
                       icon: Icons.fit_screen_rounded,
                       tooltip: 'Fit all vehicles',
                       backgroundColor: const Color(0xFF0284C7),
-                      onTap: () => _fitAll(vehicles),
+                      onTap: () => _fitAll(visibleVehicles),
                     ),
                     const SizedBox(height: Gap.sm),
                     _MapButton(
@@ -897,8 +899,13 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen>
               right: 68,
               child: PointerInterceptor(
                 child: _MapHeader(
-                  locatedCount: located,
-                  totalCount: vehicles.length,
+                  // Counts follow what the map shows (the selected group)
+                  onlineCount: visibleVehicles
+                      .where((Vehicle v) =>
+                          v.status != VehicleStatus.offline &&
+                          v.status != VehicleStatus.noData)
+                      .length,
+                  totalCount: visibleVehicles.length,
                   following: following,
                   currentTime: _now,
                   isHistoryMode: _isHistoryMode,
@@ -949,7 +956,7 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen>
 
 class _MapHeader extends StatelessWidget {
   const _MapHeader({
-    required this.locatedCount,
+    required this.onlineCount,
     required this.totalCount,
     this.following,
     required this.currentTime,
@@ -961,7 +968,7 @@ class _MapHeader extends StatelessWidget {
     this.onRefresh,
   });
 
-  final int locatedCount;
+  final int onlineCount;
   final int totalCount;
   final Vehicle? following;
   final DateTime currentTime;
@@ -1196,7 +1203,7 @@ class _MapHeader extends StatelessWidget {
                   const SizedBox(width: 6),
                   Flexible(
                     child: Text(
-                      'LIVE ${Fmt.time12(currentTime)} • $locatedCount/$totalCount Active',
+                      'LIVE ${Fmt.time12(currentTime)} • $totalCount vehicles • $onlineCount online',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(

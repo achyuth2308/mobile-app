@@ -69,7 +69,7 @@ class _GroupSelectionScreenState extends ConsumerState<GroupSelectionScreen> {
     }
 
     final Color canvasColor =
-        isDark ? const Color(0xFF161C26) : const Color(0xFFE8EEF5);
+        isDark ? const Color(0xFF161C26) : Colors.white;
 
     return Scaffold(
       backgroundColor: canvasColor,
@@ -369,35 +369,16 @@ class _GroupSelectionScreenState extends ConsumerState<GroupSelectionScreen> {
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
                 child: Row(
                   children: [
-                    // Embossed Brand Icon
-                    Container(
+                    // Vehicle icon, no background box
+                    SizedBox(
                       width: 48,
                       height: 48,
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [
-                            Color(0xFF3B82F6),
-                            Color(0xFF2563EB),
-                            Color(0xFF1D4ED8),
-                          ],
-                        ),
-                        borderRadius: BorderRadius.circular(14),
-                        boxShadow: [
-                          BoxShadow(
-                            color: brandBlue.withOpacity(0.35),
-                            blurRadius: 8,
-                            offset: const Offset(2, 3),
-                          ),
-                        ],
-                      ),
-                      child: const Center(
-                        child: Icon(
-                          Icons.local_shipping_rounded,
-                          color: Colors.white,
-                          size: 24,
-                        ),
+                      child: Icon(
+                        Icons.local_shipping_rounded,
+                        // One neutral colour: green, orange, red and purple
+                        // already mean vehicle status on this screen
+                        color: isDark ? Colors.white : const Color(0xFF0F172A),
+                        size: 36,
                       ),
                     ),
                     const SizedBox(width: 14),
@@ -433,7 +414,7 @@ class _GroupSelectionScreenState extends ConsumerState<GroupSelectionScreen> {
                                 decoration: BoxDecoration(
                                   color: isDark
                                       ? const Color(0xFF11161F)
-                                      : const Color(0xFFDCE3ED),
+                                      : const Color(0xFFDBEAFE),
                                   borderRadius: BorderRadius.circular(8),
                                   boxShadow: isDark
                                       ? [
@@ -466,7 +447,7 @@ class _GroupSelectionScreenState extends ConsumerState<GroupSelectionScreen> {
                                       size: 12,
                                       color: isDark
                                           ? const Color(0xFF94A3B8)
-                                          : const Color(0xFF64748B),
+                                          : const Color(0xFF2563EB),
                                     ),
                                     const SizedBox(width: 4),
                                     Text(
@@ -476,7 +457,7 @@ class _GroupSelectionScreenState extends ConsumerState<GroupSelectionScreen> {
                                         fontWeight: FontWeight.w600,
                                         color: isDark
                                             ? const Color(0xFFCBD5E1)
-                                            : const Color(0xFF475569),
+                                            : const Color(0xFF1D4ED8),
                                       ),
                                     ),
                                   ],

@@ -386,6 +386,218 @@ class _UniversalLiveMapState extends State<UniversalLiveMap> {
     }
   }
 
+  // ── Grouping of pins that sit on top of each other ─────────────────────────
+
+  /// Pins closer than this on screen are drawn as one bubble with a count.
+  static const double _groupRadiusPx = 46;
+
+  /// Rebuilt on every zoom, so groups split apart as the user zooms in.
+  /// A vehicle the user selected or is following is never grouped.
+  List<Marker> _groupedMarkers(
+    BuildContext context,
+    List<Marker> base,
+  ) {
+    final MapCamera camera = MapCamera.of(context);
+    final List<List<Vehicle>> groups = <List<Vehicle>>[];
+    final List<math.Point<double>> anchors = <math.Point<double>>[];
+    for (final Vehicle v in widget.vehicles) {
+      if (!v.hasLocation ||
+          v.id == widget.selectedId ||
+          v.id == widget.followingId) {
+        continue;
+      }
+      final math.Point<double> p =
+          camera.latLngToScreenPoint(LatLng(v.latitude!, v.longitude!));
+      final int i = anchors.indexWhere(
+          (math.Point<double> a) => a.distanceTo(p) < _groupRadiusPx);
+      if (i == -1) {
+        anchors.add(p);
+        groups.add(<Vehicle>[v]);
+      } else {
+        groups[i].add(v);
+      }
+    }
+
+    final Set<String> grouped = <String>{
+      for (final List<Vehicle> g in groups)
+        if (g.length > 1)
+          for (final Vehicle v in g) 'marker_${v.id}',
+    };
+
+    return <Marker>[
+      // Name under each vehicle that stands alone
+      for (final List<Vehicle> g in groups)
+        if (g.length == 1)
+          Marker(
+            point: LatLng(g.first.latitude!, g.first.longitude!),
+            width: 170,
+            height: 20,
+            alignment: Alignment.bottomCenter,
+            child: IgnorePointer(
+              child: Center(child: _nameTag(g.first.displayName)),
+            ),
+          ),
+      for (final Marker m in base)
+        if (!(m.key is ValueKey<String> &&
+            grouped.contains((m.key! as ValueKey<String>).value)))
+          m,
+      for (final List<Vehicle> g in groups)
+        if (g.length > 1) _groupMarker(g),
+    ];
+  }
+
+  Widget _nameTag(String text) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: Colors.black54, width: 0.8),
+        ),
+        child: Text(
+          text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.w700,
+            color: Color(0xFF0F172A),
+          ),
+        ),
+      );
+
+  Marker _groupMarker(List<Vehicle> group) {
+    final double lat =
+        group.fold<double>(0, (double s, Vehicle v) => s + v.latitude!) /
+            group.length;
+    final double lng =
+        group.fold<double>(0, (double s, Vehicle v) => s + v.longitude!) /
+            group.length;
+    final String names = <String>[
+      for (final Vehicle v in group.take(2)) v.displayName,
+      if (group.length > 2) '+${group.length - 2} more',
+    ].join('\n');
+    // e.g. "2 Idle · 1 Stopped", so a bubble does not hide anyone's status
+    final Map<String, int> byStatus = <String, int>{};
+    for (final Vehicle v in group) {
+      byStatus[v.status.label] = (byStatus[v.status.label] ?? 0) + 1;
+    }
+    final String statusLine = byStatus.entries
+        .map((MapEntry<String, int> e) => '${e.value} ${e.key}')
+        .join(' · ');
+
+    return Marker(
+      key: ValueKey<String>('group_${group.first.id}'),
+      point: LatLng(lat, lng),
+      width: 180,
+      height: 160,
+      child: Stack(
+        alignment: Alignment.center,
+        children: <Widget>[
+          GestureDetector(
+            onTap: () => _showGroup(group),
+            child: Container(
+              width: 42,
+              height: 42,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: const Color(0xFF1D4ED8),
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white, width: 3),
+                boxShadow: const <BoxShadow>[
+                  BoxShadow(color: Color(0x55000000), blurRadius: 6),
+                ],
+              ),
+              child: Text(
+                '${group.length}',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            top: 103,
+            left: 0,
+            right: 0,
+            child: Center(
+              child: GestureDetector(
+                onTap: () => _showGroup(group),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: Colors.black54, width: 0.8),
+                  ),
+                  child: Text(
+                    '$statusLine\n$names',
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 10,
+                      height: 1.25,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF0F172A),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Full list of the vehicles in a bubble; choosing one selects it.
+  void _showGroup(List<Vehicle> group) {
+    final List<Vehicle> sorted = <Vehicle>[...group]..sort(
+        (Vehicle a, Vehicle b) => a.displayName.compareTo(b.displayName));
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (BuildContext sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(
+              '${sorted.length} vehicles here',
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 6),
+            Flexible(
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: sorted.length,
+                itemBuilder: (BuildContext _, int i) {
+                  final Vehicle v = sorted[i];
+                  return ListTile(
+                    dense: true,
+                    leading: Icon(Icons.local_shipping_rounded,
+                        color: v.status == VehicleStatus.moving
+                            ? const Color(0xFF00A651)
+                            : const Color(0xFF64748B)),
+                    title: Text(v.displayName),
+                    subtitle: Text(
+                        '${v.status.label} • ${v.speed.toStringAsFixed(0)} km/h'),
+                    onTap: () {
+                      Navigator.of(sheet).pop();
+                      widget.onSelectVehicle(v);
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   // ── Build ──────────────────────────────────────────────────────────────────
 
   @override
@@ -777,7 +989,14 @@ class _UniversalLiveMapState extends State<UniversalLiveMap> {
         if (allPolylines.isNotEmpty) PolylineLayer(polylines: allPolylines),
         if (widget.showTrail && widget.showFullTrail && pointMarkers.isNotEmpty)
           MarkerLayer(markers: pointMarkers),
-        MarkerLayer(markers: vehicleMarkers),
+        if (widget.markerBuilder == null)
+          Builder(
+            builder: (BuildContext context) => MarkerLayer(
+              markers: _groupedMarkers(context, vehicleMarkers),
+            ),
+          )
+        else
+          MarkerLayer(markers: vehicleMarkers),
       ],
     );
 

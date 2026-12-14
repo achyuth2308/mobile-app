@@ -305,7 +305,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   children: <Widget>[
                     Flexible(
                       child: Text(
-                        selectedGroup != null ? selectedGroup.name : 'Vehicles',
+                        // The group name is already in the top bar
+                        _search.text.isEmpty &&
+                                ref.watch(fleetFilterProvider) == null
+                            ? 'All Vehicles'
+                            : 'Matching Vehicles',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.titleLarge,

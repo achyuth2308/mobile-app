@@ -461,6 +461,33 @@ class _VehicleMenuScreenState extends ConsumerState<VehicleMenuScreen> {
           ),
           padding: const EdgeInsets.fromLTRB(14, Gap.md, 14, Gap.x4l),
           children: [
+          // ── Dual Action Tracking Dock (Live Tracking & Trip History) ────
+          Row(
+            children: [
+              Expanded(
+                child: _TrackDockButton(
+                  title: 'Live Tracking',
+                  subtitle: 'Real-time GPS trail',
+                  color: const Color(0xFF047857),
+                  icon: Icons.sensors_rounded,
+                  onTap: () => context.push('/vehicle-map?focus=${widget.vehicleId}'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _TrackDockButton(
+                  title: 'History',
+                  subtitle: 'Past routes & stops',
+                  color: const Color(0xFFC2610C),
+                  icon: Icons.route_rounded,
+                  onTap: () => context.push('/vehicle/${widget.vehicleId}/detail?tab=1'),
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: Gap.lg),
+
           // ── Hero Card ────────────────────────────────────────────────
           Container(
             padding: const EdgeInsets.all(16),
@@ -745,45 +772,6 @@ class _VehicleMenuScreenState extends ConsumerState<VehicleMenuScreen> {
 
           const SizedBox(height: Gap.md),
 
-          // ── Dual Action Tracking Dock (Live Tracking & Trip History) ────
-          Row(
-            children: [
-              Expanded(
-                child: _TrackDockButton(
-                  title: 'Live Tracking',
-                  subtitle: 'Real-time GPS trail',
-                  badgeText: 'GPS LIVE',
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF047857), Color(0xFF10B981)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  glowColor: const Color(0xFF10B981),
-                  icon: Icons.navigation_rounded,
-                  onTap: () => context.push('/vehicle-map?focus=${widget.vehicleId}'),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _TrackDockButton(
-                  title: 'History',
-                  subtitle: 'Past routes & stops',
-                  badgeText: 'REPLAY',
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFFD97706), Color(0xFFF59E0B)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  glowColor: const Color(0xFFF59E0B),
-                  icon: Icons.play_circle_fill_rounded,
-                  onTap: () => context.push('/vehicle/${widget.vehicleId}/detail?tab=1'),
-                ),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: Gap.lg),
-
           // ── Priority 3: Quick Remote Controls ─────────────────────────
           const _SectionHeader(label: 'QUICK CONTROLS'),
 
@@ -801,15 +789,13 @@ class _VehicleMenuScreenState extends ConsumerState<VehicleMenuScreen> {
                       title: 'Safety Park',
                       icon: isArmed ? Icons.security_rounded : Icons.shield_rounded,
                       statusText: isArmed
-                          ? 'ARMED'
+                          ? 'Armed'
                           : (!canArm
-                              ? (vehicle.speed > 0 ? 'MOVING' : 'IDLE')
-                              : 'OFF'),
+                              ? (vehicle.speed > 0 ? 'Vehicle moving' : 'Engine on')
+                              : 'Not armed'),
                       actionLabel: isArmed
                           ? 'DISARM'
-                          : (!canArm
-                              ? (vehicle.speed > 0 ? 'MOVING' : 'IDLE')
-                              : 'ARM'),
+                          : (!canArm ? 'PARK FIRST' : 'ARM'),
                       themeColor: const Color(0xFF7C3AED),
                       isActive: isArmed,
                       isDisabled: !isArmed && !canArm,
@@ -886,8 +872,8 @@ class _VehicleMenuScreenState extends ConsumerState<VehicleMenuScreen> {
                     child: _QuickControlActionTile(
                       title: 'Engine Cut',
                       icon: isCut ? Icons.power_rounded : Icons.power_settings_new_rounded,
-                      statusText: isCut ? 'CUT' : 'ACTIVE',
-                      actionLabel: isCut ? 'RESTORE' : 'CUT OFF',
+                      statusText: isCut ? 'Engine cut' : 'Not cut',
+                      actionLabel: isCut ? 'RESTORE' : 'CUT ENGINE',
                       themeColor: const Color(0xFFEF4444),
                       isActive: isCut,
                       onTap: () => _handleEngineCutToggle(context, ref, vehicle),
@@ -901,10 +887,10 @@ class _VehicleMenuScreenState extends ConsumerState<VehicleMenuScreen> {
                     child: _QuickControlActionTile(
                       title: 'AC Climate',
                       icon: isAcOff ? Icons.power_off_rounded : Icons.ac_unit_rounded,
-                      statusText: isAcOff ? 'OFF' : 'ON',
-                      actionLabel: isAcOff ? 'TURN ON' : 'TURN OFF',
+                      statusText: isAcOff ? 'AC cut' : 'Not cut',
+                      actionLabel: isAcOff ? 'RESTORE' : 'CUT AC',
                       themeColor: const Color(0xFF06B6D4),
-                      isActive: !isAcOff,
+                      isActive: isAcOff,
                       onTap: () => _handleAcToggle(context, ref, vehicle),
                     ),
                   ),
@@ -1104,147 +1090,71 @@ class _TrackDockButton extends StatelessWidget {
   const _TrackDockButton({
     required this.title,
     required this.subtitle,
-    required this.badgeText,
-    required this.gradient,
-    required this.glowColor,
+    required this.color,
     required this.icon,
     required this.onTap,
   });
 
   final String title;
   final String subtitle;
-  final String badgeText;
-  final LinearGradient gradient;
-  final Color glowColor;
+  final Color color;
   final IconData icon;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final bool isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Container(
-      decoration: BoxDecoration(
-        gradient: gradient,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: glowColor.withOpacity( isDark ? 0.38 : 0.28),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-            spreadRadius: 0.5,
-          ),
-        ],
-        border: Border.all(
-          color: Colors.white.withOpacity( isDark ? 0.20 : 0.28),
-          width: 1.0,
-        ),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(16),
-          splashColor: Colors.white24,
-          highlightColor: Colors.white10,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    SizedBox(
-                      width: 36,
-                      height: 36,
-                      child: Center(
-                        child: Icon(
-                          icon,
+    return Material(
+      color: color,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+          child: Row(
+            children: <Widget>[
+              Container(
+                width: 40,
+                height: 40,
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, color: color, size: 24),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    // Scales down on narrow phones instead of cutting the name off
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w900,
                           color: Colors.white,
-                          size: 26,
-                          shadows: const [
-                            Shadow(
-                              color: Colors.black38,
-                              blurRadius: 6,
-                              offset: Offset(0, 1.5),
-                            ),
-                          ],
                         ),
                       ),
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withOpacity( 0.20),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(
-                          color: Colors.white.withOpacity( 0.25),
-                          width: 0.8,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (badgeText.contains('LIVE')) ...[
-                            Container(
-                              width: 5.5,
-                              height: 5.5,
-                              decoration: const BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: Color(0xFF6EE7B7),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Color(0xFF6EE7B7),
-                                    blurRadius: 4,
-                                    spreadRadius: 1,
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                          ],
-                          Text(
-                            badgeText,
-                            style: const TextStyle(
-                              fontSize: 8.5,
-                              fontWeight: FontWeight.w900,
-                              color: Colors.white,
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                        ],
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w900,
-                    color: Colors.white,
-                    letterSpacing: -0.2,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white.withOpacity( 0.90),
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -1289,7 +1199,7 @@ class _MenuItemCard extends StatelessWidget {
           ),
         ],
         border: Border.all(
-          color: theme.colorScheme.outlineVariant.withOpacity(0.32),
+          color: isDark ? theme.colorScheme.outlineVariant.withOpacity(0.32) : Colors.black,
           width: 1,
         ),
       ),
@@ -1413,155 +1323,73 @@ class _QuickControlActionTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
 
-    final Color effectiveColor = isDisabled
-        ? (isDark ? const Color(0xFFF59E0B) : const Color(0xFFD97706))
-        : themeColor;
+    final Color accent = isDisabled ? const Color(0xFF64748B) : themeColor;
 
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: effectiveColor.withOpacity(
-              isDark ? (isActive ? 0.40 : 0.22) : (isActive ? 0.28 : 0.16),
-            ),
-            blurRadius: 12,
-            spreadRadius: 0.5,
-            offset: const Offset(0, 4),
-          ),
-        ],
-        gradient: LinearGradient(
-          colors: [
-            effectiveColor.withOpacity(
-              isDark ? (isActive ? 0.32 : 0.18) : (isActive ? 0.20 : 0.10),
-            ),
-            isDark ? const Color(0xFF1E2238) : Colors.white,
-          ],
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-        ),
-        border: Border.all(
-          color: effectiveColor.withOpacity(
-            isDark ? (isActive ? 0.80 : 0.50) : (isActive ? 0.70 : 0.45),
-          ),
-          width: 1.6,
+    // Same look as the operation cards below: plain surface and black border.
+    // Colour is kept for the icon and the button only.
+    return Material(
+      color: isDark ? const Color(0xFF1E2238) : Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: isDark ? Colors.white24 : Colors.black,
+          width: 1,
         ),
       ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(16),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Highlighted Circular Icon Container
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: effectiveColor.withOpacity( isDark ? 0.30 : 0.16),
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: effectiveColor.withOpacity( isDark ? 0.55 : 0.35),
-                      width: 1.4,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: effectiveColor.withOpacity( isDark ? 0.35 : 0.22),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  child: Center(
-                    child: Icon(
-                      icon,
-                      color: effectiveColor,
-                      size: 22,
-                    ),
-                  ),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: accent, size: 22),
+              const SizedBox(height: 4),
+              Text(
+                title,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: isDark ? Colors.white : const Color(0xFF0F172A),
                 ),
-                const SizedBox(height: 7),
-                // Title
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 12,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              Text(
+                statusText,
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: isActive ? FontWeight.w800 : FontWeight.w500,
+                  color: isActive
+                      ? accent
+                      : (isDark ? Colors.white70 : const Color(0xFF64748B)),
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 6),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                decoration: BoxDecoration(
+                  color: accent,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  actionLabel,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 10,
                     fontWeight: FontWeight.w900,
-                    color: isDark ? Colors.white : const Color(0xFF0F172A),
-                    letterSpacing: -0.2,
+                    color: Colors.white,
+                    letterSpacing: 0.4,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
                 ),
-                const SizedBox(height: 5),
-                // Status Badge
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
-                  decoration: BoxDecoration(
-                    color: effectiveColor.withOpacity( isDark ? 0.30 : 0.16),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(
-                      color: effectiveColor.withOpacity( 0.50),
-                      width: 0.8,
-                    ),
-                  ),
-                  child: Text(
-                    statusText,
-                    style: TextStyle(
-                      fontSize: 9,
-                      fontWeight: FontWeight.w900,
-                      color: effectiveColor,
-                      letterSpacing: 0.4,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                // Action Button Pill - Solid Vibrant Gradient with White Text
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(vertical: 7),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        effectiveColor,
-                        effectiveColor.withOpacity( 0.85),
-                      ],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(10),
-                    boxShadow: [
-                      BoxShadow(
-                        color: effectiveColor.withOpacity( 0.38),
-                        blurRadius: 6,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  child: Center(
-                    child: Text(
-                      actionLabel,
-                      style: const TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w900,
-                        color: Colors.white,
-                        letterSpacing: 0.4,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

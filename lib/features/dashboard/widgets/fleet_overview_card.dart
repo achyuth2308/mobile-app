@@ -15,7 +15,7 @@ class FleetOverviewCard extends ConsumerWidget {
     final bool isDark = theme.brightness == Brightness.dark;
     final FleetStats stats = ref.watch(fleetStatsProvider);
     final Color surfaceColor =
-        isDark ? const Color(0xFF161C26) : const Color(0xFFE8EEF5);
+        isDark ? const Color(0xFF161C26) : Colors.white;
 
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
