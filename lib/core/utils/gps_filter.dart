@@ -241,7 +241,8 @@ class GpsFilter {
           // which was causing small remaining spiderweb clusters at every Hitech City signal.
           final bool hasRealSpeed = pt.speed > 15.0;
           final bool hasRealDistance = distFromAnchor >= 40.0;
-          if (hasRealSpeed && hasRealDistance) {
+          // A slow drive of 150 m or more is a real move too (e.g. to the fuel point in a yard)
+          if ((hasRealSpeed && hasRealDistance) || distFromAnchor >= 150.0) {
             isStationary = false;
             anchor = pt;
             clean.add(pt);
