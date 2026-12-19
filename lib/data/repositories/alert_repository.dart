@@ -126,19 +126,21 @@ class AlertRepository {
     // for the same vehicle occurring within 3 minutes of each other
     final List<FleetAlert> debounced = <FleetAlert>[];
     for (final FleetAlert a in merged) {
-      final bool isDuplicate = debounced.any((FleetAlert existing) {
-        if (existing.vehicleId != null &&
-            existing.vehicleId!.isNotEmpty &&
-            existing.vehicleId == a.vehicleId &&
-            existing.type == a.type) {
-          final DateTime? tExisting = existing.createdAt;
-          final DateTime? tA = a.createdAt;
-          if (tExisting != null && tA != null) {
-            return tExisting.difference(tA).inSeconds.abs() < 180; // 3 minutes
-          }
-        }
-        return false;
-      });
+      final bool canDebounce = a.isOverspeed || a.type == 'parking';
+      final bool isDuplicate = canDebounce &&
+          debounced.any((FleetAlert existing) {
+            if (existing.vehicleId != null &&
+                existing.vehicleId!.isNotEmpty &&
+                existing.vehicleId == a.vehicleId &&
+                existing.type == a.type) {
+              final DateTime? tExisting = existing.createdAt;
+              final DateTime? tA = a.createdAt;
+              if (tExisting != null && tA != null) {
+                return tExisting.difference(tA).inSeconds.abs() < 180; // 3 minutes
+              }
+            }
+            return false;
+          });
       if (!isDuplicate) {
         debounced.add(a);
       }

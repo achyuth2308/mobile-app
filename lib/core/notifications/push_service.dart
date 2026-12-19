@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -145,10 +146,18 @@ Future<void> firebaseBackgroundHandler(RemoteMessage message) async {
         break;
     }
 
-    final bool isTheft = data['isTheft'] == 'true' ||
-        data['isTheft'] == true ||
-        <String>['theft', 'theft_alarm', 'safety_park', 'tamper'].contains(type);
+    final bool isTheft = type == 'safety_park';
     if (!isTheft && !enabled) return;
+
+    if (isTheft) {
+      await prefs.setString(
+        'ft_pending_theft_alarm',
+        jsonEncode(<String, dynamic>{
+          ...data,
+          'savedAtMs': DateTime.now().millisecondsSinceEpoch,
+        }),
+      );
+    }
 
     final _NotificationContent content = _buildNotificationContent(data, message.notification, type);
 
@@ -156,8 +165,8 @@ Future<void> firebaseBackgroundHandler(RemoteMessage message) async {
         <String>['sos', 'panic', 'power_cut', 'crash', 'tow'].contains(type);
 
     final String channelId = isTheft
-        ? 'theft_alarm_channel'
-        : (isCritical ? 'fueltracks_critical_v4' : 'fueltracks_alerts_v4');
+        ? 'theft_alarm_channel_v2'
+        : (isCritical ? 'fueltracks_critical_v5' : 'fueltracks_alerts_v5');
     final String channelName = isTheft
         ? 'Theft Alarm (Safety Parking)'
         : (isCritical ? 'Critical Fleet Alerts' : 'Fleet Alerts');
@@ -169,7 +178,7 @@ Future<void> firebaseBackgroundHandler(RemoteMessage message) async {
     // if it was never created or the app data was cleared.
     final AndroidNotificationChannel channel = isTheft
         ? const AndroidNotificationChannel(
-            'theft_alarm_channel',
+            'theft_alarm_channel_v2',
             'Theft Alarm (Safety Parking)',
             description: 'Emergency siren alerts when vehicle theft is detected.',
             importance: Importance.max,
@@ -184,6 +193,7 @@ Future<void> firebaseBackgroundHandler(RemoteMessage message) async {
             importance: Importance.max,
             enableVibration: true,
             playSound: true,
+            sound: const RawResourceAndroidNotificationSound('app_notification'),
           );
     await local
         .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
@@ -212,9 +222,12 @@ Future<void> firebaseBackgroundHandler(RemoteMessage message) async {
           importance: Importance.max,
           priority: Priority.high,
           fullScreenIntent: true, // Forces popup / screen wakeup on lock screen
-          sound: isTheft ? const RawResourceAndroidNotificationSound('police_siren') : null,
+          sound: RawResourceAndroidNotificationSound(
+            isTheft ? 'police_siren' : 'app_notification',
+          ),
           audioAttributesUsage: isTheft ? AudioAttributesUsage.alarm : AudioAttributesUsage.notification,
           category: isTheft ? AndroidNotificationCategory.alarm : (isCritical ? AndroidNotificationCategory.alarm : AndroidNotificationCategory.status),
+          additionalFlags: isTheft ? Int32List.fromList(<int>[4]) : null, // FLAG_INSISTENT: loop siren until dismissed
           playSound: true,
           enableVibration: true,
           color: isTheft ? const Color(0xFFDC2626) : const Color(0xFF4F6BFF),
@@ -360,17 +373,18 @@ class PushService {
   /// as heads-up notifications on Android 8+.
   static const AndroidNotificationChannel _criticalChannel =
       AndroidNotificationChannel(
-    'fueltracks_critical_v4',
+    'fueltracks_critical_v5',
     'Critical Fleet Alerts',
     description: 'SOS, power disconnection and tamper alerts.',
     importance: Importance.max,
     enableVibration: true,
     playSound: true,
+    sound: RawResourceAndroidNotificationSound('app_notification'),
   );
 
   static const AndroidNotificationChannel _theftChannel =
       AndroidNotificationChannel(
-    'theft_alarm_channel',
+    'theft_alarm_channel_v2',
     'Theft Alarm (Safety Parking)',
     description: 'Emergency siren alerts when vehicle theft is detected.',
     importance: Importance.max,
@@ -382,22 +396,24 @@ class PushService {
 
   static const AndroidNotificationChannel _generalChannel =
       AndroidNotificationChannel(
-    'fueltracks_alerts_v4',
+    'fueltracks_alerts_v5',
     'Fleet Alerts',
     description: 'Overspeeding, geofence and ignition notifications.',
     importance: Importance.max,
     enableVibration: true,
     playSound: true,
+    sound: RawResourceAndroidNotificationSound('app_notification'),
   );
 
   static const AndroidNotificationChannel _defaultChannel =
       AndroidNotificationChannel(
-    'default_channel',
+    'default_channel_v2',
     'Fleet Notifications',
     description: 'Real-time vehicle events and fleet push alerts.',
     importance: Importance.max,
     enableVibration: true,
     playSound: true,
+    sound: RawResourceAndroidNotificationSound('app_notification'),
   );
 
   Future<void> initialize() async {
@@ -426,6 +442,22 @@ class PushService {
         const Duration(milliseconds: 900),
         () => _onNotificationTap(_dataOf(initial)),
       );
+    } else {
+      final NotificationAppLaunchDetails? launchDetails =
+          await _local.getNotificationAppLaunchDetails();
+      final String? payload = launchDetails?.notificationResponse?.payload;
+      if ((launchDetails?.didNotificationLaunchApp ?? false) &&
+          payload != null &&
+          payload.isNotEmpty) {
+        try {
+          final Map<String, dynamic> data =
+              jsonDecode(payload) as Map<String, dynamic>;
+          Future<void>.delayed(
+            const Duration(milliseconds: 900),
+            () => _onNotificationTap(data),
+          );
+        } catch (_) {}
+      }
     }
 
     _tokenSub = _fcm.onTokenRefresh.listen(_onTokenRefresh);
@@ -505,7 +537,24 @@ class PushService {
             AuthorizationStatus.authorized ||
         settings.authorizationStatus == AuthorizationStatus.provisional;
 
-    if (granted) await syncToken();
+    if (granted) {
+      await syncToken();
+      if (Platform.isAndroid) {
+        try {
+          final SharedPreferences prefs = await SharedPreferences.getInstance();
+          final bool prompted = prefs.getBool('has_prompted_full_screen_intent') ?? false;
+          if (!prompted) {
+            const MethodChannel sirenChannel = MethodChannel('com.fueltracks.app/siren');
+            final bool canFsi = await sirenChannel
+                .invokeMethod<bool>('canUseFullScreenIntent') ?? true;
+            await prefs.setBool('has_prompted_full_screen_intent', true);
+            if (!canFsi) {
+              await sirenChannel.invokeMethod('requestFullScreenIntentPermission');
+            }
+          }
+        } catch (_) {}
+      }
+    }
     return granted;
   }
 
@@ -546,9 +595,7 @@ class PushService {
       return;
     }
 
-    final bool isTheft = data['isTheft'] == 'true' ||
-        data['isTheft'] == true ||
-        <String>['theft', 'theft_alarm', 'safety_park', 'tamper'].contains(type);
+    final bool isTheft = type == 'safety_park';
 
     if (!isTheft && !_isNotificationEnabled(type)) {
       debugPrint('[push] notification disabled for type $type, ignoring');
@@ -580,9 +627,12 @@ class PushService {
           importance: channel.importance,
           priority: Priority.high,
           fullScreenIntent: true,
-          sound: isTheft ? const RawResourceAndroidNotificationSound('police_siren') : null,
+          sound: RawResourceAndroidNotificationSound(
+            isTheft ? 'police_siren' : 'app_notification',
+          ),
           audioAttributesUsage: isTheft ? AudioAttributesUsage.alarm : AudioAttributesUsage.notification,
           category: isTheft ? AndroidNotificationCategory.alarm : (isCritical ? AndroidNotificationCategory.alarm : AndroidNotificationCategory.status),
+          additionalFlags: isTheft ? Int32List.fromList(<int>[4]) : null,
           playSound: true,
           enableVibration: true,
           color: isTheft ? const Color(0xFFDC2626) : const Color(0xFF4F6BFF),

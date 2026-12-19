@@ -30,6 +30,7 @@ class ReportRepository {
     String? geofenceId,
     int? speedLimit,
     CancelToken? cancelToken,
+    void Function(ReportResult enriched)? onEnriched,
   }) async {
     // For consolidated and geofence endpoints: backend handles fleet-wide in one query.
     // Per-vehicle parallel calls would only return 1 row each, causing missing vehicles.
@@ -339,6 +340,27 @@ class ReportRepository {
       );
     }
 
+    // Consolidated: return the fast fleet result right away; the per-vehicle
+    // trip/stoppage/overspeed counts are filled in the background and delivered
+    // through [onEnriched] so the screen never waits on thousands of calls.
+    if (onEnriched != null &&
+        type == ReportType.consolidated &&
+        !type.isFuelReport &&
+        finalSingleRes.rows.isNotEmpty) {
+      _enrichResult(
+        res: finalSingleRes,
+        type: type,
+        vehicle: vehicle,
+        id: vehicleId,
+        start: start,
+        end: end,
+        cancelToken: cancelToken,
+      ).then(onEnriched).catchError((Object e) {
+        debugPrint('Background consolidated enrichment failed: $e');
+      });
+      return finalSingleRes;
+    }
+
     return await _enrichResult(
       res: finalSingleRes,
       type: type,
@@ -348,6 +370,20 @@ class ReportRepository {
       end: end,
       cancelToken: cancelToken,
     );
+  }
+
+  /// Runs [fn] over [items] with at most [size] in flight, keeping order.
+  Future<List<R>> _mapInChunks<T, R>(
+    List<T> items,
+    int size,
+    Future<R> Function(T item) fn,
+  ) async {
+    final List<R> out = <R>[];
+    for (int i = 0; i < items.length; i += size) {
+      final int end = (i + size) < items.length ? (i + size) : items.length;
+      out.addAll(await Future.wait(items.sublist(i, end).map(fn)));
+    }
+    return out;
   }
 
   /// Helper to enrich and synthesize report results client-side (locations & odometer).
@@ -367,8 +403,10 @@ class ReportRepository {
         !type.isFuelReport &&
         processedRes.rows.isNotEmpty) {
       try {
-        final List<ReportRow> updatedRows = await Future.wait(
-          processedRes.rows.map((ReportRow row) async {
+        final List<ReportRow> updatedRows = await _mapInChunks<ReportRow, ReportRow>(
+          processedRes.rows.toList(),
+          8,
+          (ReportRow row) async {
             // If the row already has valid activity & event counts, keep it
             if (row.tripCount > 0 || row.stoppageCount > 0 || row.overspeedingCount > 0) {
               return row;
@@ -388,8 +426,15 @@ class ReportRepository {
             int stops = 0;
             int overspeeds = 0;
 
+            // A vehicle that neither moved nor idled has no trips and no
+            // overspeeding by definition; only its stoppages need a lookup.
+            final bool inactive =
+                asInt(row.raw, <String>['running_seconds', 'runningSeconds']) == 0 &&
+                    asInt(row.raw, <String>['idle_seconds', 'idleSeconds']) == 0 &&
+                    (asDoubleOrNull(row.raw, <String>['distance_travelled', 'distanceKm', 'distance']) ?? 0) == 0;
+
             // Step 1: Probe /reports/individual which packages activity & event summaries together
-            try {
+            if (!inactive) try {
               final dynamic indRes = await _api.get<dynamic>(
                 '/reports/individual',
                 query: <String, dynamic>{
@@ -427,8 +472,9 @@ class ReportRepository {
 
             // Step 2: If any counts are still 0, query the specific report endpoints in parallel
             if (trips == 0 || stops == 0 || overspeeds == 0) {
+              final bool skipTripsAndSpeed = inactive;
               final List<int> dedicatedResults = await Future.wait<int>(<Future<int>>[
-                if (trips == 0)
+                if (trips == 0 && !skipTripsAndSpeed)
                   _api.get<dynamic>(
                     '/reports/trip',
                     query: <String, dynamic>{
@@ -474,7 +520,7 @@ class ReportRepository {
                 else
                   Future<int>.value(stops),
 
-                if (overspeeds == 0)
+                if (overspeeds == 0 && !skipTripsAndSpeed)
                   _api.get<dynamic>(
                     '/reports/overspeeding',
                     query: <String, dynamic>{
@@ -509,7 +555,7 @@ class ReportRepository {
             mutableRaw['overspeeding_count'] = overspeeds;
 
             return ReportRow.fromJson(mutableRaw);
-          }),
+          },
         );
 
         processedRes = ReportResult(

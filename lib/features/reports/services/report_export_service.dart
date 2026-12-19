@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart' show rootBundle;
 
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/geocoder.dart';
 import '../../../data/models/report_models.dart';
 import 'download_helper/download_helper.dart';
 
@@ -23,6 +24,56 @@ class ReportExportService {
     } catch (_) {
       return null;
     }
+  }
+
+  static Future<List<List<dynamic>>> _buildRowsForTypeAsync(
+    ReportType type,
+    List<ReportRow> rows,
+  ) async {
+    final List<List<dynamic>> tableData = _buildRowsForType(type, rows);
+    if ((type != ReportType.consolidated &&
+            type != ReportType.fuelConsolidated) ||
+        tableData.length <= 1) {
+      return tableData;
+    }
+
+    final Map<String, Future<String>> cache = <String, Future<String>>{};
+    Future<String> resolveLoc(String? existing, double? lat, double? lng) async {
+      if (existing != null && existing.trim().isNotEmpty) {
+        return existing.trim();
+      }
+      if (lat == null || lng == null || (lat == 0 && lng == 0)) {
+        return '-';
+      }
+      final String key = '${lat.toStringAsFixed(5)},${lng.toStringAsFixed(5)}';
+      final Future<String> future = cache.putIfAbsent(
+        key,
+        () => Geocoder.getAddress(lat, lng).then(
+          (String addr) => addr.trim().isNotEmpty
+              ? addr.trim()
+              : '${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)}',
+          onError: (_) => '${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)}',
+        ),
+      );
+      return future;
+    }
+
+    final List<List<String>> resolved = await Future.wait(
+      rows.map((ReportRow r) async {
+        final String from = await resolveLoc(r.fromLocation, r.startLat, r.startLng);
+        final String to = await resolveLoc(r.toLocation, r.endLat, r.endLng);
+        return <String>[from, to];
+      }),
+    );
+
+    for (int i = 0; i < rows.length && (i + 1) < tableData.length; i++) {
+      final List<dynamic> rowCells = tableData[i + 1];
+      if (rowCells.length >= 2) {
+        rowCells[rowCells.length - 2] = resolved[i][0];
+        rowCells[rowCells.length - 1] = resolved[i][1];
+      }
+    }
+    return tableData;
   }
 
   static List<List<dynamic>> _buildRowsForType(ReportType type, List<ReportRow> rows) {
@@ -168,7 +219,7 @@ class ReportExportService {
       case ReportType.consolidated:
         tableData.add(<dynamic>[
           'Vehicle',
-          'Plate',
+          'Date',
           'Distance Travelled (km)',
           'Running Time (HH:MM:SS)',
           'Stopping Time (HH:MM:SS)',
@@ -183,7 +234,7 @@ class ReportExportService {
         for (final ReportRow r in rows) {
           tableData.add(<dynamic>[
             r.vehicleName ?? '-',
-            r.plate ?? '-',
+            _fmtDate(r.date ?? r.timestamp),
             r.distanceTravelled?.toStringAsFixed(1) ?? '0',
             Fmt.secsToHms(r.runningSeconds ?? r.runningMins * 60),
             Fmt.secsToHms(r.stoppedSeconds ?? r.stoppedMins * 60),
@@ -201,7 +252,7 @@ class ReportExportService {
       case ReportType.fuelConsolidated:
         tableData.add(<dynamic>[
           'Vehicle',
-          'Plate',
+          'Date',
           'Starting Fuel (L)',
           'Ending Fuel (L)',
           'Consumption (L)',
@@ -211,11 +262,13 @@ class ReportExportService {
           'Hourly Consumption (L/h)',
           'Distance Travelled (km)',
           'Engine Run Time (HH:MM:SS)',
+          'Start Location',
+          'End Location',
         ]);
         for (final ReportRow r in rows) {
           tableData.add(<dynamic>[
             r.vehicleName ?? '-',
-            r.plate ?? '-',
+            _fmtDate(r.date ?? r.timestamp),
             r.startFuel?.toStringAsFixed(1) ?? '',
             r.endFuel?.toStringAsFixed(1) ?? '',
             r.consumption?.toStringAsFixed(1) ?? '',
@@ -225,6 +278,8 @@ class ReportExportService {
             r.lph?.toStringAsFixed(1) ?? '',
             r.distanceTravelled?.toStringAsFixed(1) ?? '0',
             Fmt.secsToHms((r.engineOnHours * 3600).round()),
+            r.fromLocation ?? '',
+            r.toLocation ?? '',
           ]);
         }
         break;
@@ -371,19 +426,133 @@ class ReportExportService {
     return sb.toString();
   }
 
+  static String _fmtDate(DateTime? dt) {
+    if (dt == null) return '-';
+    final String y = dt.year.toString().padLeft(4, '0');
+    final String m = dt.month.toString().padLeft(2, '0');
+    final String d = dt.day.toString().padLeft(2, '0');
+    return '$d-$m-$y';
+  }
+
+  /// Returns 2-column key-value summary rows: `[labelA, valA, labelB, valB]`.
+  static List<List<String>> _buildSummaryPairs({
+    required ReportType type,
+    required List<ReportRow> rows,
+    DateTime? startDate,
+    DateTime? endDate,
+  }) {
+    if (type != ReportType.consolidated &&
+        type != ReportType.fuelConsolidated) {
+      return const <List<String>>[];
+    }
+
+    final String fromStr = _fmtDate(startDate);
+    final String toStr = _fmtDate(endDate);
+
+    if (type == ReportType.consolidated) {
+      double totalKm = 0;
+      int runSec = 0;
+      int idleSec = 0;
+      int stopSec = 0;
+      int engSec = 0;
+      for (final ReportRow r in rows) {
+        totalKm += r.distanceTravelled ?? r.distanceKm ?? 0;
+        final int rSec = r.runningSeconds ?? r.runningMins * 60;
+        final int iSec = r.idleSeconds ?? r.idleMins * 60;
+        final int sSec = r.stoppedSeconds ?? r.stoppedMins * 60;
+        final int eSec = r.engineOnHours > 0
+            ? (r.engineOnHours * 3600).round()
+            : (rSec + iSec);
+        runSec += rSec;
+        idleSec += iSec;
+        stopSec += sSec;
+        engSec += eSec;
+      }
+      return <List<String>>[
+        <String>['From Date', fromStr, 'To Date', toStr],
+        <String>[
+          'Total Vehicles',
+          '${rows.length}',
+          'Total Distance (km)',
+          totalKm.toStringAsFixed(1),
+        ],
+        <String>[
+          'Total Running',
+          Fmt.secsToHms(runSec),
+          'Total Idle',
+          Fmt.secsToHms(idleSec),
+        ],
+        <String>[
+          'Total Stopped',
+          Fmt.secsToHms(stopSec),
+          'Total Engine ON',
+          Fmt.secsToHms(engSec),
+        ],
+      ];
+    }
+
+    // ReportType.fuelConsolidated
+    double totalConsumed = 0;
+    double totalFill = 0;
+    double totalTheft = 0;
+    double totalKm = 0;
+    int engSec = 0;
+    for (final ReportRow r in rows) {
+      totalConsumed += r.consumption ?? 0;
+      totalFill += r.filling ?? 0;
+      totalTheft += r.theft ?? 0;
+      totalKm += r.distanceTravelled ?? r.distanceKm ?? 0;
+      engSec += (r.engineOnHours * 3600).round();
+    }
+    return <List<String>>[
+      <String>['From Date', fromStr, 'To Date', toStr],
+      <String>[
+        'Total Fuel Consumption (L)',
+        totalConsumed.toStringAsFixed(2),
+        'Total Fuel Fill (L)',
+        totalFill.toStringAsFixed(2),
+      ],
+      <String>[
+        'Total Distance (km)',
+        totalKm.toStringAsFixed(1),
+        'Total Fuel Theft (L)',
+        totalTheft.toStringAsFixed(2),
+      ],
+      <String>[
+        'Total Engine Run Time',
+        Fmt.secsToHms(engSec),
+        'Total Vehicles',
+        '${rows.length}',
+      ],
+    ];
+  }
+
   static Future<void> exportCsv({
     required ReportType type,
     required List<ReportRow> rows,
+    DateTime? startDate,
+    DateTime? endDate,
   }) async {
     if (rows.isEmpty) return;
 
-    final List<List<dynamic>> tableData = _buildRowsForType(type, rows);
+    final List<List<dynamic>> tableData =
+        await _buildRowsForTypeAsync(type, rows);
+    final List<List<String>> summaryPairs = _buildSummaryPairs(
+      type: type,
+      rows: rows,
+      startDate: startDate,
+      endDate: endDate,
+    );
     final String generatedAt = DateTime.now().toLocal().toString().split('.')[0];
     final List<List<dynamic>> brandedData = <List<dynamic>>[
       <dynamic>['FUEL TRACKS - Fleet Management'],
       <dynamic>['Report', type.label],
       <dynamic>['Generated', generatedAt],
       <dynamic>['Total Records', rows.length],
+      if (summaryPairs.isNotEmpty) ...<List<dynamic>>[
+        <dynamic>[],
+        ...summaryPairs,
+      ],
       <dynamic>[],
       ...tableData,
     ];
@@ -400,12 +569,21 @@ class ReportExportService {
   static Future<void> exportExcel({
     required ReportType type,
     required List<ReportRow> rows,
+    DateTime? startDate,
+    DateTime? endDate,
   }) async {
     if (rows.isEmpty) return;
 
-    final List<List<dynamic>> tableData = _buildRowsForType(type, rows);
+    final List<List<dynamic>> tableData =
+        await _buildRowsForTypeAsync(type, rows);
     if (tableData.isEmpty) return;
 
+    final List<List<String>> summaryPairs = _buildSummaryPairs(
+      type: type,
+      rows: rows,
+      startDate: startDate,
+      endDate: endDate,
+    );
     final String? logoUri = await _getLogoDataUri();
     final List<dynamic> headers = tableData.first;
     final List<List<dynamic>> dataRows = tableData.sublist(1);
@@ -422,6 +600,18 @@ class ReportExportService {
     html.writeln('<tr><td colspan="${headers.length}" style="font-size:11px;color:#64748B;">Generated: $generatedAt | Total Records: ${dataRows.length}</td></tr>');
     html.writeln('<tr><td colspan="${headers.length}"></td></tr>');
     html.writeln('</table>');
+    if (summaryPairs.isNotEmpty) {
+      html.writeln('<table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:11px;margin-bottom:12px;">');
+      for (final List<String> pair in summaryPairs) {
+        html.writeln('<tr>');
+        html.writeln('<td style="background-color:#ECFDF5;color:#065F46;font-weight:bold;">${pair[0]}</td>');
+        html.writeln('<td style="background-color:#F8FAFC;font-weight:bold;color:#0F172A;">${pair[1]}</td>');
+        html.writeln('<td style="background-color:#ECFDF5;color:#065F46;font-weight:bold;">${pair[2]}</td>');
+        html.writeln('<td style="background-color:#F8FAFC;font-weight:bold;color:#0F172A;">${pair[3]}</td>');
+        html.writeln('</tr>');
+      }
+      html.writeln('</table><br/>');
+    }
     html.writeln('<table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:11px;">');
     html.writeln('<thead><tr>');
     for (final dynamic h in headers) {
@@ -450,12 +640,21 @@ class ReportExportService {
   static Future<void> exportPdf({
     required ReportType type,
     required List<ReportRow> rows,
+    DateTime? startDate,
+    DateTime? endDate,
   }) async {
     if (rows.isEmpty) return;
 
-    final List<List<dynamic>> tableData = _buildRowsForType(type, rows);
+    final List<List<dynamic>> tableData =
+        await _buildRowsForTypeAsync(type, rows);
     if (tableData.isEmpty) return;
 
+    final List<List<String>> summaryPairs = _buildSummaryPairs(
+      type: type,
+      rows: rows,
+      startDate: startDate,
+      endDate: endDate,
+    );
     final String? logoUri = await _getLogoDataUri();
     final List<dynamic> headers = tableData.first;
     final List<List<dynamic>> dataRows = tableData.sublist(1);
@@ -473,7 +672,11 @@ class ReportExportService {
     html.writeln('.title { font-size: 20px; font-weight: 700; color: #1E293B; margin: 0; }');
     html.writeln('.meta { font-size: 12px; color: #64748B; margin-top: 4px; }');
     html.writeln('.badge { background: #EFF6FF; color: #2563EB; font-weight: 700; font-size: 11px; padding: 4px 10px; border-radius: 6px; }');
-    html.writeln('table { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 12px; }');
+    html.writeln('table.summary { width: 100%; border-collapse: collapse; font-size: 11px; margin-bottom: 14px; border: 1px solid #A7F3D0; }');
+    html.writeln('table.summary td { padding: 7px 10px; border: 1px solid #D1FAE5; }');
+    html.writeln('table.summary td.s-lbl { background: #ECFDF5; color: #065F46; font-weight: 700; width: 22%; }');
+    html.writeln('table.summary td.s-val { background: #F7FDF9; color: #0F172A; font-weight: 700; width: 28%; }');
+    html.writeln('table.main { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 12px; }');
     html.writeln('th { background: #1E293B; color: #FFFFFF; font-weight: 700; text-align: left; padding: 8px 10px; white-space: nowrap; }');
     html.writeln('td { padding: 7px 10px; border-bottom: 1px solid #F1F5F9; color: #334155; }');
     html.writeln('tr:nth-child(even) td { background: #F8FAFC; }');
@@ -492,7 +695,21 @@ class ReportExportService {
     html.writeln('  </div>');
     html.writeln('  <div class="badge">FuelTracks Fleet Management</div>');
     html.writeln('</div>');
-    html.writeln('<table>');
+    if (summaryPairs.isNotEmpty) {
+      html.writeln('<table class="summary">');
+      html.writeln('  <tbody>');
+      for (final List<String> pair in summaryPairs) {
+        html.writeln('    <tr>');
+        html.writeln('      <td class="s-lbl">${pair[0]}</td>');
+        html.writeln('      <td class="s-val">${pair[1]}</td>');
+        html.writeln('      <td class="s-lbl">${pair[2]}</td>');
+        html.writeln('      <td class="s-val">${pair[3]}</td>');
+        html.writeln('    </tr>');
+      }
+      html.writeln('  </tbody>');
+      html.writeln('</table>');
+    }
+    html.writeln('<table class="main">');
     html.writeln('  <thead><tr>');
     for (final dynamic h in headers) {
       html.writeln('    <th>$h</th>');

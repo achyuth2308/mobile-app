@@ -488,6 +488,12 @@ class _AlertsScreenState extends ConsumerState<AlertsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<int>(alertsRefreshTickProvider, (int? prev, int next) {
+      if (prev != next && mounted) {
+        unawaited(_load(reset: true));
+      }
+    });
+
     final ThemeData theme = Theme.of(context);
 
     final DateTime now = DateTime.now();

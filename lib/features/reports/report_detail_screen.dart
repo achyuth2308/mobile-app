@@ -208,7 +208,10 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
     }
   }
 
+  int _runSeq = 0;
+
   Future<void> _run() async {
+    final int runId = ++_runSeq;
     if (_vehicleId == null || _vehicleId!.isEmpty) {
       setState(() {
         _error = 'Please select a vehicle or "All Vehicles" from the dropdown.';
@@ -288,11 +291,15 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
               columns = entry.value.columns;
             }
             for (final ReportRow r in entry.value.rows) {
+              final String dayIso =
+                  '${entry.key.start.year.toString().padLeft(4, '0')}-'
+                  '${entry.key.start.month.toString().padLeft(2, '0')}-'
+                  '${entry.key.start.day.toString().padLeft(2, '0')}';
               dailyRows.add(
                 ReportRow(
                   cells: r.cells,
                   vehicleName: r.vehicleName,
-                  timestamp: r.timestamp,
+                  timestamp: r.timestamp ?? entry.key.start,
                   distanceKm: r.distanceKm,
                   durationSeconds: r.durationSeconds,
                   speed: r.speed,
@@ -301,6 +308,7 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
                   longitude: r.longitude,
                   raw: <String, dynamic>{
                     ...r.raw,
+                    'date': r.raw['date'] ?? dayIso,
                     '__periodStart': entry.key.start.toIso8601String(),
                     '__periodEnd': entry.key.end.toIso8601String(),
                   },
@@ -309,6 +317,18 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
             }
           }
         }
+
+        dailyRows.sort((ReportRow a, ReportRow b) {
+          final String nameA =
+              (a.vehicleName ?? a.plate ?? '').trim().toLowerCase();
+          final String nameB =
+              (b.vehicleName ?? b.plate ?? '').trim().toLowerCase();
+          final int cmpName = nameA.compareTo(nameB);
+          if (cmpName != 0) return cmpName;
+          final DateTime dateA = a.date ?? a.timestamp ?? startDay;
+          final DateTime dateB = b.date ?? b.timestamp ?? startDay;
+          return dateA.compareTo(dateB);
+        });
 
         res = ReportResult(
           rows: dailyRows,
@@ -327,6 +347,11 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
           geofenceId: _singleGeofenceId,
           speedLimit:
               _currentType == ReportType.overspeeding ? _speedLimit : null,
+          // Trip/stoppage/overspeed counts arrive later; show the report now.
+          onEnriched: (ReportResult enriched) {
+            if (!mounted || runId != _runSeq) return;
+            setState(() => _result = enriched);
+          },
         );
       }
 
@@ -561,13 +586,25 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
     try {
       if (format == 'csv') {
         await ReportExportService.exportCsv(
-            type: _currentType, rows: rowsToExport);
+          type: _currentType,
+          rows: rowsToExport,
+          startDate: _startDate,
+          endDate: _endDate,
+        );
       } else if (format == 'excel') {
         await ReportExportService.exportExcel(
-            type: _currentType, rows: rowsToExport);
+          type: _currentType,
+          rows: rowsToExport,
+          startDate: _startDate,
+          endDate: _endDate,
+        );
       } else {
         await ReportExportService.exportPdf(
-            type: _currentType, rows: rowsToExport);
+          type: _currentType,
+          rows: rowsToExport,
+          startDate: _startDate,
+          endDate: _endDate,
+        );
       }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(

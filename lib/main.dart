@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:firebase_core/firebase_core.dart';
@@ -9,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/config/app_config.dart';
 import 'core/crashlytics/crash_reporter.dart';
@@ -16,6 +18,7 @@ import 'core/notifications/push_service.dart';
 import 'core/router/app_router.dart';
 import 'core/storage/secure_store.dart';
 import 'core/theme/app_theme.dart';
+import 'providers/alerts_provider.dart';
 import 'providers/auth_provider.dart';
 import 'providers/core_providers.dart';
 import 'providers/fleet_provider.dart';
@@ -135,13 +138,36 @@ class FuelTracksApp extends ConsumerStatefulWidget {
   ConsumerState<FuelTracksApp> createState() => _FuelTracksAppState();
 }
 
-class _FuelTracksAppState extends ConsumerState<FuelTracksApp> {
+class _FuelTracksAppState extends ConsumerState<FuelTracksApp>
+    with WidgetsBindingObserver {
   PushService? _push;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => _bootstrap());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !kIsWeb) {
+      unawaited(_checkPendingTheftAlarm());
+    }
+  }
+
+  Future<void> _checkPendingTheftAlarm() async {
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      final String? raw = prefs.getString('ft_pending_theft_alarm');
+      if (raw == null || raw.isEmpty) return;
+      await prefs.remove('ft_pending_theft_alarm');
+      final Map<String, dynamic> data = jsonDecode(raw) as Map<String, dynamic>;
+      final int savedAtMs = (data['savedAtMs'] as num?)?.toInt() ?? 0;
+      if (DateTime.now().millisecondsSinceEpoch - savedAtMs <= 120000 && mounted) {
+        ref.read(safetyParkingProvider.notifier).handleAlertJson(data);
+      }
+    } catch (_) {}
   }
 
   Future<void> _bootstrap() async {
@@ -154,6 +180,7 @@ class _FuelTracksAppState extends ConsumerState<FuelTracksApp> {
     // 3 ─ Push notifications — the only channel while backgrounded.
     if (!kIsWeb) {
       unawaited(_initPush());
+      unawaited(_checkPendingTheftAlarm());
     }
   }
 
@@ -256,11 +283,7 @@ class _FuelTracksAppState extends ConsumerState<FuelTracksApp> {
         (data['type'] ?? data['alertType'] ?? data['alert_type'] ?? '')
             .toString()
             .toLowerCase();
-    final bool isTheft = data['isTheft'] == 'true' ||
-        data['isTheft'] == true ||
-        type == 'safety_park' ||
-        type == 'theft_alarm' ||
-        type == 'theft';
+    final bool isTheft = type == 'safety_park';
     if (isTheft) {
       ref.read(safetyParkingProvider.notifier).handleAlertJson(data);
     }
@@ -293,14 +316,12 @@ class _FuelTracksAppState extends ConsumerState<FuelTracksApp> {
         (data['type'] ?? data['alertType'] ?? data['alert_type'] ?? '')
             .toString()
             .toLowerCase();
-    final bool isTheft = data['isTheft'] == 'true' ||
-        data['isTheft'] == true ||
-        type == 'safety_park' ||
-        type == 'theft_alarm' ||
-        type == 'theft';
+    final bool isTheft = type == 'safety_park';
     if (isTheft) {
       ref.read(safetyParkingProvider.notifier).handleAlertJson(data);
     }
+    ref.read(alertsRefreshTickProvider.notifier).state++;
+    unawaited(ref.read(unreadAlertsCountProvider.notifier).refresh());
     // A push may indicate state we have not seen yet.
     if (ref.read(authProvider).isAuthenticated) {
       unawaited(ref.read(fleetProvider.notifier).load(silent: true));
@@ -309,6 +330,7 @@ class _FuelTracksAppState extends ConsumerState<FuelTracksApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _push?.dispose();
     super.dispose();
   }

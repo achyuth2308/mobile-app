@@ -884,14 +884,15 @@ class Vehicle extends Equatable {
       }
     }
 
-    // 1. If vehicle is in motion (speed > 2.0 km/h), it is MOVING / RUNNING.
-    // This perfectly matches the logic in CustomerDashboard.jsx on the web app.
-    if (speed > 2.0) return VehicleStatus.moving;
+    // 1. If ignition is ON and speed > 2.0 km/h (or speed > 10.0 km/h when ignition is OFF,
+    // ignoring <=10 km/h GPS drift while parked), it is MOVING / RUNNING.
+    if (ignition && speed > 2.0) return VehicleStatus.moving;
+    if (!ignition && speed > 10.0) return VehicleStatus.moving;
 
-    // 2. If stationary (speed <= 2.0 km/h) and ignition is ON, it is IDLE.
+    // 2. If stationary (or <=10 km/h drift) and ignition is ON, it is IDLE.
     if (ignition) return VehicleStatus.idle;
 
-    // 3. Stationary and ignition OFF:
+    // 3. Stationary (or <=10 km/h drift) and ignition OFF:
     return VehicleStatus.stopped;
   }
 
@@ -1592,6 +1593,15 @@ class Vehicle extends Equatable {
     double? nextOdometer = incoming.odometer;
     double? nextTodayDistanceKm = incoming.todayDistanceKm;
 
+    if (lastPacketAt != null && incoming.lastPacketAt != null) {
+      final double packetDiffSecs =
+          incoming.lastPacketAt!.difference(lastPacketAt!).inMilliseconds /
+              1000.0;
+      if (packetDiffSecs < -2.0) {
+        return this;
+      }
+    }
+
     if (acceptLocation && latitude != null && longitude != null && incoming.latitude != null && incoming.longitude != null && lastPacketAt != null) {
       final double lat1 = latitude! * math.pi / 180;
       final double lon1 = longitude! * math.pi / 180;
@@ -1670,7 +1680,9 @@ class Vehicle extends Equatable {
       longitude: acceptLocation ? (incoming.longitude ?? longitude) : longitude,
       speed: effectiveSpeed,
       heading: incoming.heading != 0 ? incoming.heading : heading,
-      ignition: effectiveSpeed > 2.0 ? true : (hasExplicitIgnition ? incoming.ignition : ignition),
+      ignition: hasExplicitIgnition
+          ? incoming.ignition
+          : (effectiveSpeed > 10.0 ? true : ignition),
       isMoving: hasExplicitMotion ? incoming.isMoving : isMoving,
       isOnline: nextIsOnline,
       odometer: nextOdometer ?? odometer,
@@ -1685,10 +1697,12 @@ class Vehicle extends Equatable {
       gsmSignal: incoming.gsmSignal ?? gsmSignal,
       satellites: incoming.satellites ?? satellites,
       address: incoming.address ?? address,
-      lastPacketAt: incoming.lastPacketAt ?? (hasExplicitSpeed || hasExplicitMotion || incoming.latitude != null ? DateTime.now() : lastPacketAt),
+      lastPacketAt: incoming.lastPacketAt ?? lastPacketAt,
       todayDistanceKm: nextTodayDistanceKm ?? todayDistanceKm,
       expiryDate: incoming.expiryDate ?? expiryDate,
-      rawStatus: incoming.rawStatus ?? rawStatus,
+      rawStatus: incoming.rawStatus,
+      clearRawStatus: incoming.rawStatus == null &&
+          (hasExplicitIgnition || hasExplicitSpeed || hasExplicitMotion),
       raw: <String, dynamic>{...raw, ...frame},
     );
 
@@ -1784,6 +1798,7 @@ class Vehicle extends Equatable {
     double? todayDistanceKm,
     bool? isActive,
     String? rawStatus,
+    bool clearRawStatus = false,
     Map<String, dynamic>? raw,
     bool? isImmobilized,
     bool? isAcOff,
@@ -1823,7 +1838,7 @@ class Vehicle extends Equatable {
         idleDurationAlert: idleDurationAlert ?? this.idleDurationAlert,
         todayDistanceKm: todayDistanceKm ?? this.todayDistanceKm,
         isActive: isActive ?? this.isActive,
-        rawStatus: rawStatus ?? this.rawStatus,
+        rawStatus: clearRawStatus ? null : (rawStatus ?? this.rawStatus),
         raw: raw ?? this.raw,
         isImmobilized: isImmobilized ?? this.isImmobilized,
         isAcOff: isAcOff ?? this.isAcOff,

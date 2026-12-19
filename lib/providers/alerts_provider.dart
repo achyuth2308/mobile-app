@@ -327,3 +327,8 @@ final StateNotifierProvider<UnreadOverspeedCountNotifier, int>
   (Ref ref) => UnreadOverspeedCountNotifier(ref),
 );
 
+/// Incremented whenever an incoming push notification is received so
+/// mounted Alerts screens reload immediately.
+final StateProvider<int> alertsRefreshTickProvider =
+    StateProvider<int>((Ref ref) => 0);
+
