@@ -18,6 +18,7 @@ import '../../data/models/vehicle.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/core_providers.dart';
 import '../../providers/fleet_provider.dart';
+import 'shift_timings_sheet.dart';
 import '../../shared/widgets/customer_support_sheet.dart';
 import '../../shared/widgets/logout_helper.dart';
 import 'edit_profile_sheet.dart';
@@ -123,6 +124,22 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   subtitle: 'GPS validity, recharge & invoices',
                   onTap: () => context.push('/renewals'),
                 ),
+                if (const <String>{'Premium', 'Enterprise'}
+                    .contains(_resolveLicenseTier(fleet.vehicles)))
+                  _SettingsTile(
+                    icon: Icons.schedule_send_rounded,
+                    iconColor: const Color(0xFF4F46E5),
+                    iconBgColor: const Color(0xFFEEF2FF),
+                    title: 'Shift Timings & Reports',
+                    subtitle: 'Shift windows & automated report schedule',
+                    onTap: () => showModalBottomSheet<void>(
+                      context: context,
+                      isScrollControlled: true,
+                      useSafeArea: true,
+                      useRootNavigator: true,
+                      builder: (_) => const ShiftTimingsSheet(),
+                    ),
+                  ),
               ],
             ),
 
