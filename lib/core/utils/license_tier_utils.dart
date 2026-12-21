@@ -71,40 +71,28 @@ class LicenseTierUtils {
     return 'Standard';
   }
 
-  /// Resolves the overall fleet tier.
-  /// If the customer has Standard or Standard Pro vehicles, they resolve to that tier.
+  /// Resolves the overall fleet tier (highest tier in the fleet, matching web `getFleetMaxLicenseTier`).
   static String resolveLicenseTier(List<Vehicle> vehicles) {
     if (vehicles.isEmpty) return 'Standard';
 
-    int advancedCount = 0;
-    int premiumCount = 0;
-    int standardProCount = 0;
-    int standardCount = 0;
+    int maxRank = 0;
+    String maxTier = 'Standard';
 
     for (final Vehicle v in vehicles) {
       final String t = getVehicleLicenseTier(v);
-      if (t == 'Premium') {
-        premiumCount++;
-      } else if (t == 'Advanced') {
-        advancedCount++;
-      } else if (t == 'Standard Pro') {
-        standardProCount++;
-      } else {
-        standardCount++;
+      final int rank = switch (t) {
+        'Premium' => 4,
+        'Advanced' => 3,
+        'Standard Pro' => 2,
+        _ => 1,
+      };
+      if (rank > maxRank) {
+        maxRank = rank;
+        maxTier = t;
       }
     }
 
-    // If all or predominant vehicles are Advanced/Premium, resolve to that tier
-    if (premiumCount > 0 && standardCount == 0 && standardProCount == 0) {
-      return 'Premium';
-    }
-    if (advancedCount > 0 && standardCount == 0 && standardProCount == 0) {
-      return 'Advanced';
-    }
-    if (standardProCount > 0) {
-      return 'Standard Pro';
-    }
-    return 'Standard';
+    return maxTier;
   }
 
   /// Whether the resolved tier includes WhatsApp alerts for free.
