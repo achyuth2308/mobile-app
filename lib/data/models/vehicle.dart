@@ -884,15 +884,14 @@ class Vehicle extends Equatable {
       }
     }
 
-    // 1. If ignition is ON and speed > 2.0 km/h (or speed > 10.0 km/h when ignition is OFF,
-    // ignoring <=10 km/h GPS drift while parked), it is MOVING / RUNNING.
+    // 1. If ignition is ON and speed > 2.0 km/h, it is MOVING / RUNNING.
+    // When ignition is OFF, GPS drift speed must never show Moving.
     if (ignition && speed > 2.0) return VehicleStatus.moving;
-    if (!ignition && speed > 10.0) return VehicleStatus.moving;
 
-    // 2. If stationary (or <=10 km/h drift) and ignition is ON, it is IDLE.
+    // 2. If stationary (or <= 2.0 km/h) and ignition is ON, it is IDLE.
     if (ignition) return VehicleStatus.idle;
 
-    // 3. Stationary (or <=10 km/h drift) and ignition OFF:
+    // 3. Ignition OFF -> always PARKED (stopped).
     return VehicleStatus.stopped;
   }
 
