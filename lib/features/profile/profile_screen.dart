@@ -94,6 +94,18 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             _SettingsGroup(
               title: 'FLEET & OPERATIONS',
               children: <Widget>[
+                if (LicenseTierUtils.hasCompliancePnlAccess(
+                  fleet.vehicles,
+                  userRole: user.role,
+                ))
+                  _SettingsTile(
+                    icon: Icons.account_balance_wallet_rounded,
+                    iconColor: const Color(0xFF2563EB),
+                    iconBgColor: const Color(0xFFEFF6FF),
+                    title: 'Compliance & Fleet P&L',
+                    subtitle: 'Profit, Fixed Costs, Trips, Diesel & Party Ledger',
+                    onTap: () => context.push('/compliance-pnl'),
+                  ),
                 _SettingsTile(
                   icon: Icons.notifications_active_rounded,
                   iconColor: const Color(0xFFDC2626),

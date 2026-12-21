@@ -8,6 +8,7 @@ import '../../features/auth/forgot_password_screen.dart';
 import '../../features/auth/login_screen.dart';
 import '../../features/auth/reset_password_screen.dart';
 import '../../features/billing/renewals_screen.dart';
+import '../../features/compliance/compliance_hub_screen.dart';
 import '../../features/dashboard/dashboard_screen.dart';
 import '../../features/dashboard/group_selection_screen.dart';
 import '../../features/geofences/geofences_screen.dart';
@@ -201,6 +202,12 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
       ),
 
       // ── Full-screen routes above the shell ───────────────────────
+      GoRoute(
+        path: '/compliance-pnl',
+        parentNavigatorKey: _rootKey,
+        builder: (BuildContext c, GoRouterState s) =>
+            const ComplianceHubScreen(),
+      ),
       GoRoute(
         path: '/trips',
         parentNavigatorKey: _rootKey,

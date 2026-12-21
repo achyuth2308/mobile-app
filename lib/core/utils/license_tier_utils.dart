@@ -123,4 +123,27 @@ class LicenseTierUtils {
         t.contains('premium') ||
         t.contains('enterprise');
   }
+
+  /// Compliance & Fleet P&L is available on Standard Pro (Standard Plus),
+  /// Advanced, and Premium tiers (plus superadmin/dealer).
+  static bool hasCompliancePnlAccess(
+    List<Vehicle> vehicles, {
+    String? userRole,
+  }) {
+    final String role = (userRole ?? '').trim().toLowerCase();
+    if (role == 'superadmin' || role == 'dealer') return true;
+    if (vehicles.isEmpty) return true;
+    const Map<String, int> rank = <String, int>{
+      'Standard': 1,
+      'Standard Pro': 2,
+      'Advanced': 3,
+      'Premium': 4,
+    };
+    int maxRank = 1;
+    for (final Vehicle v in vehicles) {
+      final int r = rank[getVehicleLicenseTier(v)] ?? 1;
+      if (r > maxRank) maxRank = r;
+    }
+    return maxRank >= 2;
+  }
 }

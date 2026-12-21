@@ -11,6 +11,7 @@ import '../core/storage/secure_store.dart';
 import '../data/repositories/alert_repository.dart';
 import '../data/repositories/auth_repository.dart';
 import '../data/repositories/billing_repository.dart';
+import '../data/repositories/compliance_repository.dart';
 import '../data/repositories/geofence_repository.dart';
 import '../data/repositories/report_repository.dart';
 import '../data/repositories/vehicle_repository.dart';
@@ -58,6 +59,10 @@ final Provider<AlertRepository> alertRepositoryProvider =
 final Provider<ReportRepository> reportRepositoryProvider =
     Provider<ReportRepository>(
         (Ref ref) => ReportRepository(ref.watch(apiClientProvider), ref));
+
+final Provider<ComplianceRepository> complianceRepositoryProvider =
+    Provider<ComplianceRepository>(
+        (Ref ref) => ComplianceRepository(ref.watch(apiClientProvider)));
 
 final Provider<GeofenceRepository> geofenceRepositoryProvider =
     Provider<GeofenceRepository>(

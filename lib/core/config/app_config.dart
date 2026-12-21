@@ -14,6 +14,8 @@
 /// ```
 library;
 
+import 'package:flutter/foundation.dart';
+
 enum AppEnvironment { development, staging, production }
 
 class AppConfig {
@@ -33,17 +35,23 @@ class AppConfig {
   static bool get isDebugLoggingEnabled => !isProduction;
 
   // ── Endpoints ────────────────────────────────────────────────────
-  /// Root of the Node.js REST API. All calls are prefixed with `/api`.
-  static const String apiBaseUrl = String.fromEnvironment(
-    'API_BASE_URL',
-    defaultValue: 'https://api.fueltracks.in',
-  );
+  static const String _apiBaseEnv = String.fromEnvironment('API_BASE_URL');
+  static const String _socketEnv = String.fromEnvironment('SOCKET_URL');
+
+  /// Root of the Node.js REST API. Uses localhost:3001 in debug/dev when
+  /// API_BASE_URL is omitted, and https://api.fueltracks.in in release/prod.
+  static String get apiBaseUrl {
+    if (_apiBaseEnv.isNotEmpty) return _apiBaseEnv;
+    if (kDebugMode && !isProduction) return 'http://localhost:3001';
+    return 'https://api.fueltracks.in';
+  }
 
   /// Socket.io origin (usually identical to [apiBaseUrl]).
-  static const String socketUrl = String.fromEnvironment(
-    'SOCKET_URL',
-    defaultValue: 'https://api.fueltracks.in',
-  );
+  static String get socketUrl {
+    if (_socketEnv.isNotEmpty) return _socketEnv;
+    if (kDebugMode && !isProduction) return 'http://localhost:3001';
+    return 'https://api.fueltracks.in';
+  }
 
   static String get apiRoot => '$apiBaseUrl/api';
 
