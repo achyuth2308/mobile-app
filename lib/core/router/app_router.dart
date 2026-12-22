@@ -14,6 +14,9 @@ import '../../features/dashboard/group_selection_screen.dart';
 import '../../features/geofences/geofences_screen.dart';
 import '../../features/live_map/live_map_screen.dart';
 import '../../features/profile/profile_screen.dart';
+import '../../features/support/raise_ticket_screen.dart';
+import '../../features/support/ticket_detail_screen.dart';
+import '../../features/support/tickets_screen.dart';
 import '../../features/reports/report_detail_screen.dart';
 import '../../features/reports/reports_hub_screen.dart';
 import '../../features/reports/screens/primary_engine_on_screen.dart';
@@ -212,6 +215,24 @@ final Provider<GoRouter> routerProvider = Provider<GoRouter>((Ref ref) {
         path: '/trips',
         parentNavigatorKey: _rootKey,
         builder: (BuildContext c, GoRouterState s) => const TripsScreen(),
+      ),
+      GoRoute(
+        path: '/support-tickets',
+        parentNavigatorKey: _rootKey,
+        builder: (BuildContext c, GoRouterState s) => const TicketsScreen(),
+        routes: <RouteBase>[
+          GoRoute(
+            path: 'new',
+            builder: (BuildContext c, GoRouterState s) =>
+                const RaiseTicketScreen(),
+          ),
+          GoRoute(
+            path: ':id',
+            builder: (BuildContext c, GoRouterState s) => TicketDetailScreen(
+              ticketId: int.tryParse(s.pathParameters['id'] ?? '') ?? 0,
+            ),
+          ),
+        ],
       ),
       GoRoute(
         path: '/vehicle/:id',

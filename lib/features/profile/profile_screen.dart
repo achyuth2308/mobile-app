@@ -202,6 +202,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               title: 'SUPPORT & LEGAL',
               children: <Widget>[
                 _SettingsTile(
+                  icon: Icons.confirmation_number_rounded,
+                  iconColor: const Color(0xFF2563EB),
+                  iconBgColor: const Color(0xFFEFF6FF),
+                  title: 'Support Tickets',
+                  subtitle: 'Raise a ticket with photos/videos & track replies',
+                  onTap: () => context.push('/support-tickets'),
+                ),
+                _SettingsTile(
                   icon: Icons.support_agent_rounded,
                   iconColor: const Color(0xFF475569),
                   iconBgColor: const Color(0xFFF8FAFC),
