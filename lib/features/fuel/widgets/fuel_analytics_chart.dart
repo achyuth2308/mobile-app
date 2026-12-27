@@ -472,35 +472,6 @@ class _FuelAnalyticsChartState extends State<FuelAnalyticsChart> {
       ));
     }
 
-    // Auto-fallback: if backend events list was empty, detect significant visual jumps
-    if (eventMarkers.isEmpty && displayPoints.length >= 2) {
-      for (int i = 1; i < displayPoints.length; i++) {
-        final double prevF = displayPoints[i - 1].displayFuel;
-        final double currF = displayPoints[i].displayFuel;
-        if (prevF <= 0 || currF <= 0) continue;
-
-        if (currF - prevF >= 9.0) {
-          eventMarkers.add(_ChartEventMarker(
-            pointIndex: i,
-            isRefuel: true,
-            liters: (currF - prevF * 10).round() / 10.0,
-            timestamp: displayPoints[i].timestamp,
-            fuelLevel: currF,
-          ));
-        } else if (prevF - currF >= 6.0 &&
-            !displayPoints[i].ignition &&
-            displayPoints[i].speed <= 2.0) {
-          eventMarkers.add(_ChartEventMarker(
-            pointIndex: i,
-            isRefuel: false,
-            liters: (prevF - currF * 10).round() / 10.0,
-            timestamp: displayPoints[i].timestamp,
-            fuelLevel: currF,
-          ));
-        }
-      }
-    }
-
     // Construct the chart bars (draw Fuel area in the back, then Engine, then Speed on top)
     final List<LineChartBarData> bars = <LineChartBarData>[];
 

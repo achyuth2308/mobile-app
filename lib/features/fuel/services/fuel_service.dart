@@ -47,13 +47,29 @@ class FuelReportData {
   final List<Map<String, dynamic>> theftEvents;
 }
 
+class _BackendEventsResult {
+  const _BackendEventsResult({
+    this.responded = false,
+    this.refuels = const <Map<String, dynamic>>[],
+    this.thefts = const <Map<String, dynamic>>[],
+  });
+
+  final bool responded;
+  final List<Map<String, dynamic>> refuels;
+  final List<Map<String, dynamic>> thefts;
+}
+
 class FuelService {
   FuelService(this._api);
 
   final ApiClient _api;
 
-  /// Fetches telemetry packets for the given vehicle and time range,
-  /// matching the web app's fuel-analytics endpoint and algorithmic pipeline.
+  /// Fetches telemetry packets and backend fuel analytics (summary + refill/theft
+  /// events) for the given vehicle and time range.
+  ///
+  /// Uses backend-calculated summary, events, and calibrated/filtered fuel
+  /// values as the source of truth, falling back to local calculations only when
+  /// backend fields are absent or the report endpoints fail.
   Future<FuelReportData> getFuelReport({
     required String vehicleId,
     required DateTime start,
@@ -65,56 +81,39 @@ class FuelService {
     final String sIso = start.toUtc().toIso8601String();
     final String eIso = end.toUtc().toIso8601String();
 
-    List<Map<String, dynamic>> rawList = <Map<String, dynamic>>[];
+    final Future<List<Map<String, dynamic>>> historyFuture = _fetchHistoryPoints(
+      vehicleId: vehicleId,
+      sIso: sIso,
+      eIso: eIso,
+      cancelToken: cancelToken,
+    );
+    final Future<Map<String, dynamic>?> summaryFuture = _fetchBackendFuelSummary(
+      vehicleId: vehicleId,
+      vehicle: vehicle,
+      sIso: sIso,
+      eIso: eIso,
+      cancelToken: cancelToken,
+    );
+    final Future<_BackendEventsResult> eventsFuture = _fetchBackendFuelEvents(
+      vehicleId: vehicleId,
+      vehicle: vehicle,
+      sIso: sIso,
+      eIso: eIso,
+      cancelToken: cancelToken,
+    );
 
-    // 1. Fetch exactly like the web app: /vehicles/:id/history?startDate=...&endDate=...&sample=true&noCount=true&maxPoints=500
-    try {
-      final dynamic res = await _api.get<dynamic>(
-        '/vehicles/$vehicleId/history',
-        query: <String, dynamic>{
-          'startDate': sIso,
-          'endDate': eIso,
-          'sample': true,
-          'noCount': true,
-          'maxPoints': 500,
-        },
-        cancelToken: cancelToken,
-      );
-      final List<Map<String, dynamic>> list = asMapList(res);
-      if (list.isNotEmpty) {
-        rawList = list;
-      }
-    } catch (e) {
-      debugPrint('History fetch with web params failed, trying fallback: $e');
-    }
+    final List<dynamic> fetched = await Future.wait<dynamic>(<Future<dynamic>>[
+      historyFuture,
+      summaryFuture,
+      eventsFuture,
+    ]);
 
-    if (rawList.isEmpty) {
-      try {
-        final dynamic res = await _api.get<dynamic>(
-          '/vehicles/$vehicleId/history',
-          query: <String, dynamic>{
-            'startDate': sIso,
-            'endDate': eIso,
-            'from': sIso,
-            'to': eIso,
-            'limit': 10000,
-          },
-          cancelToken: cancelToken,
-        );
-        rawList = asMapList(res);
-      } catch (_) {}
-    }
-
-    if (rawList.isEmpty) {
-      return FuelReportData(
-        points: const <FuelTelemetryPoint>[],
-        summary: FuelReportSummary(
-          startDate: start,
-          endDate: end,
-          vehicleGroup: vehicle?.type ?? 'All Groups',
-        ),
-      );
-    }
+    final List<Map<String, dynamic>> rawList =
+        fetched[0] as List<Map<String, dynamic>>;
+    final Map<String, dynamic>? backendSummary =
+        fetched[1] as Map<String, dynamic>?;
+    final _BackendEventsResult backendEvents =
+        fetched[2] as _BackendEventsResult;
 
     // Sort ascending by device_time
     rawList.sort((Map<String, dynamic> a, Map<String, dynamic> b) {
@@ -124,7 +123,7 @@ class FuelService {
       return da.compareTo(db);
     });
 
-    // 2. Resolve Vehicle Calibration Specs (je, Me, Ne from Web App)
+    // 2. Resolve Vehicle Calibration Specs (used only as fallback when packets lack calibrated fuel)
     final Map<String, dynamic> rawVehicle = vehicle?.raw ?? <String, dynamic>{};
     final Map<String, dynamic> meta = (rawVehicle['metadata'] is Map)
         ? Map<String, dynamic>.from(rawVehicle['metadata'] as Map)
@@ -147,10 +146,45 @@ class FuelService {
       if (sum > 0) tankSize = (sum * 10).round() / 10.0;
     } else {
       final double? parsedTank = toDouble(
-          calib['tankSize'] ?? meta['tankSize'] ?? meta['tankCapacity'] ?? rawVehicle['tankCapacity']);
+          backendSummary?['tank_capacity'] ??
+              backendSummary?['tankCapacity'] ??
+              backendSummary?['tankSize'] ??
+              calib['tankSize'] ??
+              meta['tankSize'] ??
+              meta['tankCapacity'] ??
+              rawVehicle['tankCapacity']);
       if (parsedTank != null && parsedTank > 0) {
         tankSize = parsedTank;
       }
+    }
+
+    if (rawList.isEmpty) {
+      final FuelReportSummary emptyPtsSummary = _buildSummaryFromBackendOrFallback(
+        start: start,
+        end: end,
+        vehicle: vehicle,
+        tankSize: tankSize,
+        backendSummary: backendSummary,
+        backendEvents: backendEvents,
+        parsedPoints: const <FuelTelemetryPoint>[],
+        fallbackStartFuel: 0.0,
+        fallbackEndFuel: 0.0,
+        fallbackRefuels: const <Map<String, dynamic>>[],
+        fallbackThefts: const <Map<String, dynamic>>[],
+        fallbackDistKm: 0.0,
+        fallbackMovingMin: 0.0,
+        fallbackIdleMin: 0.0,
+        fallbackMaxSpd: 0.0,
+        fallbackAvgSpd: 0.0,
+        fallbackStatus: 'OFF',
+        fallbackSpeed: 0.0,
+      );
+      return FuelReportData(
+        points: const <FuelTelemetryPoint>[],
+        summary: emptyPtsSummary,
+        refuelEvents: backendEvents.refuels,
+        theftEvents: backendEvents.thefts,
+      );
     }
 
     final double minFilling = toDouble(calib['minFilling']) ?? 9.0;
@@ -249,12 +283,20 @@ class FuelService {
       return max(0.0, min(tankSize, (n * 10).round() / 10.0));
     }
 
-    // 4. Map raw points through calibration
+    // 4. Prefer backend-calibrated/filtered fuel values on packets; calibrate locally only as fallback
+    final List<bool> hasBackendFuelList = <bool>[];
     final List<double?> nList = <double?>[];
     for (final Map<String, dynamic> pt in rawList) {
-      final dynamic rawF = pt['fuel'] ?? (pt['attributes'] is Map ? pt['attributes']['fuel'] : null);
-      final DateTime? t = asDate(pt, <String>['device_time', 'time', 'timestamp']);
-      nList.add(calibrateFuel(rawF, t));
+      final double? backendFuel = _extractBackendCalibratedFuel(pt);
+      if (backendFuel != null && backendFuel > 0) {
+        hasBackendFuelList.add(true);
+        nList.add(backendFuel);
+      } else {
+        hasBackendFuelList.add(false);
+        final dynamic rawF = pt['fuel'] ?? (pt['attributes'] is Map ? pt['attributes']['fuel'] : null);
+        final DateTime? t = asDate(pt, <String>['device_time', 'time', 'timestamp']);
+        nList.add(calibrateFuel(rawF, t));
+      }
     }
 
     // 5. 5-point moving window median + speed smoothing (r in web app)
@@ -492,10 +534,17 @@ class FuelService {
     }
 
     final List<FuelTelemetryPoint> parsedPoints = <FuelTelemetryPoint>[];
+    double? prevResolvedFuel;
+    double? prevResolvedOdo;
 
     for (int e = 0; e < rawList.length; e++) {
       final Map<String, dynamic> pt = rawList[e];
-      final FuelTelemetryPoint basePt = FuelTelemetryPoint.fromJson(pt);
+      final FuelTelemetryPoint basePt = FuelTelemetryPoint.fromJson(
+        pt,
+        lastKnownFuel: prevResolvedFuel,
+        lastKnownOdo: prevResolvedOdo,
+      );
+      if (basePt.odo > 0) prevResolvedOdo = basePt.odo;
       final double rawSpd = asDouble(pt, <String>['speed']);
       final double spd = rawSpd > 0 ? rawSpd : basePt.speed;
       final bool ign = asBool(pt, <String>['ignition', 'acc']) || basePt.ignition;
@@ -533,9 +582,11 @@ class FuelService {
       if (spd > maxSpd) maxSpd = spd;
       sumSpd += spd;
 
-      final double normFuel = oList[e];
-      final double rawF = nList[e] ?? normFuel;
-      final double filtF = rList[e] ?? normFuel;
+      final bool ptHasBackendFuel = hasBackendFuelList[e];
+      final double normFuel = ptHasBackendFuel ? basePt.normalizedFuel : oList[e];
+      final double rawF = ptHasBackendFuel ? basePt.fuel : (nList[e] ?? normFuel);
+      final double filtF = ptHasBackendFuel ? basePt.filteredFuel : (rList[e] ?? normFuel);
+      if (filtF > 0) prevResolvedFuel = filtF;
 
       parsedPoints.add(
         basePt.copyWith(
@@ -544,7 +595,7 @@ class FuelService {
           filteredFuel: filtF,
           normalizedFuel: normFuel,
           speed: spd,
-          odo: asDouble(pt, <String>['odometer', 'odo']),
+          odo: basePt.odo > 0 ? basePt.odo : asDouble(pt, <String>['odometer', 'odo']),
           ignition: ign,
           latitude: asDouble(pt, <String>['latitude', 'lat']),
           longitude: asDouble(pt, <String>['longitude', 'lng', 'lon']),
@@ -554,29 +605,10 @@ class FuelService {
       );
     }
 
-    // 9. Web App Summary Calculations
-    final double startFuel = oList.isNotEmpty ? oList.first : 0.0;
-    final double endFuel = oList.isNotEmpty ? oList.last : 0.0;
-    final double totalFill = refuels.fold<double>(0.0, (sum, ref) => sum + (ref['liters'] as double));
-    final double totalTheft = thefts.fold<double>(0.0, (sum, th) => sum + (th['liters'] as double));
-    final double fuelConsumed =
-        max(0.0, startFuel + totalFill - endFuel - totalTheft);
-
-    double distKm = (xDist * 10).round() / 10.0;
-    if (distKm <= 0 && parsedPoints.length >= 2) {
-      final double startOdo = parsedPoints.first.odo;
-      final double endOdo = parsedPoints.last.odo;
-      if (endOdo >= startOdo && startOdo > 0) {
-        distKm = ((endOdo - startOdo) * 10).round() / 10.0;
-      }
-    }
-    final double kmpl = (fuelConsumed > 0 && distKm > 0)
-        ? ((distKm / fuelConsumed) * 100).round() / 100.0
-        : 0.0;
-    final double exactEngineHours = (movingMin + idleMin) / 60.0;
-    final double lphVal = (fuelConsumed > 0 && exactEngineHours > 0)
-        ? ((fuelConsumed / exactEngineHours) * 100).round() / 100.0
-        : 0.0;
+    // 9. Merge Backend Summary & Events (Primary Source of Truth) with Point Fallbacks
+    final double fallbackStartFuel = parsedPoints.isNotEmpty ? parsedPoints.first.displayFuel : 0.0;
+    final double fallbackEndFuel = parsedPoints.isNotEmpty ? parsedPoints.last.displayFuel : 0.0;
+    final double fallbackDistKm = (xDist * 10).round() / 10.0;
 
     final Map<String, dynamic> lastPt = rawList.last;
     final double lastSpeed = asDouble(lastPt, <String>['speed']);
@@ -585,40 +617,30 @@ class FuelService {
         ? 'ON (Moving)'
         : (lastIgn ? 'ON (Idle)' : 'OFF');
 
-    double startOdoKm = parsedPoints.isNotEmpty ? parsedPoints.first.odo : 0.0;
-    double endOdoKm = parsedPoints.isNotEmpty ? parsedPoints.last.odo : 0.0;
-    if (startOdoKm > 10000000) startOdoKm = startOdoKm / 1000.0;
-    if (endOdoKm > 10000000) endOdoKm = endOdoKm / 1000.0;
-    // gps_points.odometer stores integer km; reflect sub-km trip progress when integer hasn't rolled over
-    if (parsedPoints.isNotEmpty && endOdoKm <= startOdoKm && distKm > 0) {
-      endOdoKm = ((startOdoKm + distKm) * 10).round() / 10.0;
-    }
+    final List<Map<String, dynamic>> resolvedRefuels =
+        backendEvents.responded ? backendEvents.refuels : refuels;
+    final List<Map<String, dynamic>> resolvedThefts =
+        backendEvents.responded ? backendEvents.thefts : thefts;
 
-    final FuelReportSummary summary = FuelReportSummary(
-      startDate: start,
-      endDate: end,
-      totalFuelConsumed: (fuelConsumed * 10).round() / 10.0,
-      tripDistance: distKm,
-      totalFuelFill: totalFill,
-      theftDrain: totalTheft,
-      startFuel: startFuel,
-      endFuel: endFuel,
-      refuelCount: refuels.length,
-      drainCount: thefts.length,
-      kmpl: kmpl,
-      lph: lphVal > 0 ? lphVal : null,
-      startOdo: startOdoKm,
-      endOdo: endOdoKm,
-      movingHours: (movingMin / 60.0 * 10).round() / 10.0,
-      idleHours: (idleMin / 60.0 * 10).round() / 10.0,
-      engineOnHours: exactEngineHours,
-      maxSpeed: maxSpd.roundToDouble(),
-      avgSpeed: parsedPoints.isNotEmpty ? (sumSpd / parsedPoints.length).roundToDouble() : 0.0,
+    final FuelReportSummary summary = _buildSummaryFromBackendOrFallback(
+      start: start,
+      end: end,
+      vehicle: vehicle,
       tankSize: tankSize,
-      fuelPercent: tankSize > 0 ? ((endFuel / tankSize) * 100.0).clamp(0.0, 100.0) : 0.0,
-      currentStatus: currentStatus,
-      currentSpeed: lastSpeed,
-      vehicleGroup: 'All Groups',
+      backendSummary: backendSummary,
+      backendEvents: backendEvents,
+      parsedPoints: parsedPoints,
+      fallbackStartFuel: fallbackStartFuel,
+      fallbackEndFuel: fallbackEndFuel,
+      fallbackRefuels: resolvedRefuels,
+      fallbackThefts: resolvedThefts,
+      fallbackDistKm: fallbackDistKm,
+      fallbackMovingMin: movingMin,
+      fallbackIdleMin: idleMin,
+      fallbackMaxSpd: maxSpd,
+      fallbackAvgSpd: parsedPoints.isNotEmpty ? (sumSpd / parsedPoints.length) : 0.0,
+      fallbackStatus: currentStatus,
+      fallbackSpeed: lastSpeed,
     );
 
     // 10. Interval downsampling if requested
@@ -629,9 +651,672 @@ class FuelService {
       points: finalPoints,
       summary: summary,
       rawCount: rawList.length,
-      refuelEvents: refuels,
-      theftEvents: thefts,
+      refuelEvents: resolvedRefuels,
+      theftEvents: resolvedThefts,
     );
+  }
+
+  Future<List<Map<String, dynamic>>> _fetchHistoryPoints({
+    required String vehicleId,
+    required String sIso,
+    required String eIso,
+    CancelToken? cancelToken,
+  }) async {
+    List<Map<String, dynamic>> rawList = <Map<String, dynamic>>[];
+    try {
+      final dynamic res = await _api.get<dynamic>(
+        '/vehicles/$vehicleId/history',
+        query: <String, dynamic>{
+          'startDate': sIso,
+          'endDate': eIso,
+          'sample': true,
+          'noCount': true,
+          'maxPoints': 500,
+        },
+        cancelToken: cancelToken,
+      );
+      final List<Map<String, dynamic>> list = asMapList(res);
+      if (list.isNotEmpty) {
+        rawList = list;
+      }
+    } catch (e) {
+      debugPrint('History fetch with web params failed, trying fallback: $e');
+    }
+
+    if (rawList.isEmpty) {
+      try {
+        final dynamic res = await _api.get<dynamic>(
+          '/vehicles/$vehicleId/history',
+          query: <String, dynamic>{
+            'startDate': sIso,
+            'endDate': eIso,
+            'from': sIso,
+            'to': eIso,
+            'limit': 10000,
+          },
+          cancelToken: cancelToken,
+        );
+        rawList = asMapList(res);
+      } catch (_) {}
+    }
+    return rawList;
+  }
+
+  Future<Map<String, dynamic>?> _fetchBackendFuelSummary({
+    required String vehicleId,
+    required Vehicle? vehicle,
+    required String sIso,
+    required String eIso,
+    CancelToken? cancelToken,
+  }) async {
+    final Map<String, dynamic> query = <String, dynamic>{
+      'startDate': sIso,
+      'endDate': eIso,
+      'from': sIso,
+      'to': eIso,
+      'vehicleId': vehicleId,
+      'vehicle': vehicleId,
+      'vehicle_id': vehicleId,
+    };
+
+    for (final String endpoint in const <String>[
+      '/reports/fuel-consumption',
+      '/reports/consolidated',
+    ]) {
+      try {
+        final dynamic res = await _api.get<dynamic>(
+          endpoint,
+          query: query,
+          cancelToken: cancelToken,
+        );
+        final Map<String, dynamic>? row =
+            _extractMatchingVehicleRow(res, vehicleId, vehicle);
+        if (row != null && row.isNotEmpty) {
+          return row;
+        }
+      } catch (e) {
+        debugPrint('[FUEL] Summary fetch from $endpoint failed: $e');
+      }
+    }
+    return null;
+  }
+
+  Future<_BackendEventsResult> _fetchBackendFuelEvents({
+    required String vehicleId,
+    required Vehicle? vehicle,
+    required String sIso,
+    required String eIso,
+    CancelToken? cancelToken,
+  }) async {
+    try {
+      final dynamic res = await _api.get<dynamic>(
+        '/reports/fuel-refill',
+        query: <String, dynamic>{
+          'startDate': sIso,
+          'endDate': eIso,
+          'from': sIso,
+          'to': eIso,
+          'vehicleId': vehicleId,
+          'vehicle': vehicleId,
+          'vehicle_id': vehicleId,
+        },
+        cancelToken: cancelToken,
+      );
+
+      final List<Map<String, dynamic>> rawRows = _extractEventList(res);
+      final List<Map<String, dynamic>> refuels = <Map<String, dynamic>>[];
+      final List<Map<String, dynamic>> thefts = <Map<String, dynamic>>[];
+
+      for (final Map<String, dynamic> item in rawRows) {
+        if (!_rowMatchesVehicleOrUnscoped(item, vehicleId, vehicle)) {
+          continue;
+        }
+        final String evType = (item['type'] ??
+                item['event'] ??
+                item['event_type'] ??
+                item['eventType'] ??
+                '')
+            .toString()
+            .toLowerCase();
+
+        final double? theftAmt = asDoubleOrNull(item, const <String>[
+          'theft_amount',
+          'theftAmount',
+          'drain_amount',
+          'drainAmount',
+          'drained_liters',
+          'drainedLiters',
+          'theft_quantity',
+          'theftQuantity',
+          'total_theft',
+          'totalTheft',
+          'theft',
+          'fuel_theft',
+        ]);
+        final double? refillAmt = asDoubleOrNull(item, const <String>[
+          'refill_amount',
+          'refillAmount',
+          'refill_quantity',
+          'refillQuantity',
+          'total_refill',
+          'totalRefill',
+          'refilled_liters',
+          'refilledLiters',
+          'refill',
+          'filling',
+          'fuelFilling',
+          'fuelFilled',
+        ]);
+        final double? genericAmt = asDoubleOrNull(item, const <String>[
+          'liters',
+          'litres',
+          'amount',
+          'quantity',
+          'fuel_liters',
+        ]);
+
+        final double? startF = asDoubleOrNull(item, const <String>[
+          'startFuel',
+          'start_fuel',
+          'start_fuel_level',
+          'startFuelLevel',
+          'fuel_before',
+          'fuelBefore',
+        ]);
+        final double? endF = asDoubleOrNull(item, const <String>[
+          'endFuel',
+          'end_fuel',
+          'end_fuel_level',
+          'endFuelLevel',
+          'fuel_after',
+          'fuelAfter',
+        ]);
+
+        final bool isTheft = evType.contains('theft') ||
+            evType.contains('drain') ||
+            evType.contains('siphon') ||
+            (theftAmt != null && theftAmt > 0 && (refillAmt == null || refillAmt == 0)) ||
+            (evType.isEmpty &&
+                refillAmt == null &&
+                startF != null &&
+                endF != null &&
+                endF < startF);
+
+        final double liters = isTheft
+            ? (theftAmt ?? genericAmt ?? (startF != null && endF != null ? (startF - endF).abs() : 0.0))
+            : (refillAmt ?? genericAmt ?? (startF != null && endF != null ? (endF - startF).abs() : 0.0));
+
+        if (liters <= 0) continue;
+
+        final DateTime? ts = asDate(item, const <String>[
+          'end_time',
+          'endTime',
+          'timestamp',
+          'eventTime',
+          'event_time',
+          'device_time',
+          'deviceTime',
+          'time',
+          'date',
+          'start_time',
+          'startTime',
+        ]);
+        final DateTime? startTs = asDate(item, const <String>[
+          'start_time',
+          'startTime',
+        ]);
+        final String? addr = asStringOrNull(item, const <String>[
+          'refillAddress',
+          'refill_address',
+          'refillLocation',
+          'refill_location',
+          'address',
+          'location',
+          'place',
+        ]);
+        final dynamic tankVal = item['tank'] ??
+            item['tank_id'] ??
+            item['tankId'] ??
+            item['tankIndex'] ??
+            item['tank_index'] ??
+            item['sensor'] ??
+            item['sensorIndex'];
+
+        final Map<String, dynamic> eventMap = <String, dynamic>{
+          ...item,
+          'liters': liters,
+          'timestamp': ts ?? DateTime.now(),
+          if (startTs != null) 'startTime': startTs,
+          if (startF != null) 'startFuel': startF,
+          if (endF != null) 'endFuel': endF,
+          if (addr != null && addr.isNotEmpty) 'address': addr,
+          if (tankVal != null) 'tank': tankVal,
+        };
+
+        if (isTheft) {
+          thefts.add(eventMap);
+        } else {
+          refuels.add(eventMap);
+        }
+      }
+
+      return _BackendEventsResult(
+        responded: true,
+        refuels: refuels,
+        thefts: thefts,
+      );
+    } catch (e) {
+      debugPrint('[FUEL] Backend events fetch from /reports/fuel-refill failed: $e');
+      return const _BackendEventsResult(responded: false);
+    }
+  }
+
+  FuelReportSummary _buildSummaryFromBackendOrFallback({
+    required DateTime start,
+    required DateTime end,
+    required Vehicle? vehicle,
+    required double tankSize,
+    required Map<String, dynamic>? backendSummary,
+    required _BackendEventsResult backendEvents,
+    required List<FuelTelemetryPoint> parsedPoints,
+    required double fallbackStartFuel,
+    required double fallbackEndFuel,
+    required List<Map<String, dynamic>> fallbackRefuels,
+    required List<Map<String, dynamic>> fallbackThefts,
+    required double fallbackDistKm,
+    required double fallbackMovingMin,
+    required double fallbackIdleMin,
+    required double fallbackMaxSpd,
+    required double fallbackAvgSpd,
+    required String fallbackStatus,
+    required double fallbackSpeed,
+  }) {
+    final double? bStartFuel = backendSummary == null
+        ? null
+        : asDoubleOrNull(backendSummary, const <String>[
+            'start_fuel_level',
+            'startFuelLevel',
+            'start_fuel',
+            'startFuel',
+            'startingFuel',
+            'start_fuel_ltr',
+            'start_fuel_litres',
+            'start_fuel_liters',
+          ]);
+    final double? bEndFuel = backendSummary == null
+        ? null
+        : asDoubleOrNull(backendSummary, const <String>[
+            'end_fuel_level',
+            'endFuelLevel',
+            'end_fuel',
+            'endFuel',
+            'endingFuel',
+            'end_fuel_ltr',
+            'end_fuel_litres',
+            'end_fuel_liters',
+            'current_fuel_level',
+            'currentFuelLevel',
+          ]);
+    final double? bFill = backendSummary == null
+        ? null
+        : asDoubleOrNull(backendSummary, const <String>[
+            'total_refill',
+            'totalRefill',
+            'refill_quantity',
+            'refillQuantity',
+            'total_fuel_fill',
+            'totalFuelFill',
+            'filling',
+            'fuelFilling',
+            'fuelFilled',
+            'total_filling',
+            'totalFilling',
+            'total_fill',
+            'total_fuel_refilled',
+          ]);
+    final double? bTheft = backendSummary == null
+        ? null
+        : asDoubleOrNull(backendSummary, const <String>[
+            'total_theft',
+            'totalTheft',
+            'theft_quantity',
+            'theftQuantity',
+            'total_fuel_theft',
+            'totalFuelTheft',
+            'theft',
+            'fuelTheft',
+            'fuel_theft',
+          ]);
+    final double? bConsumed = backendSummary == null
+        ? null
+        : asDoubleOrNull(backendSummary, const <String>[
+            'consumption',
+            'total_fuel_consume',
+            'totalFuelConsume',
+            'fuelConsumption',
+            'fuel_used',
+            'fuelUsed',
+            'totalConsumption',
+            'total_consumption',
+            'fuel_consumed',
+            'total_fuel_consumed',
+            'totalFuelConsumed',
+          ]);
+    final double? bDistance = backendSummary == null
+        ? null
+        : asDoubleOrNull(backendSummary, const <String>[
+            'distance_travelled',
+            'distanceTravelled',
+            'distanceKm',
+            'distance_km',
+            'totalDistance',
+            'total_distance',
+            'distance',
+          ]);
+    final double? bKmpl = backendSummary == null
+        ? null
+        : asDoubleOrNull(backendSummary, const <String>[
+            'kmpl',
+            'mileage',
+            'fuel_economy',
+            'fuelEconomy',
+          ]);
+    final double? bLph = backendSummary == null
+        ? null
+        : asDoubleOrNull(backendSummary, const <String>[
+            'lph',
+            'litresPerHour',
+            'avg_fuel_consumption_hourly',
+          ]);
+    final double? bRunSec = backendSummary == null
+        ? null
+        : asDoubleOrNull(backendSummary, const <String>[
+            'running_seconds',
+            'runningSeconds',
+            'driving_seconds',
+            'drivingSeconds',
+          ]);
+    final double? bIdleSec = backendSummary == null
+        ? null
+        : asDoubleOrNull(backendSummary, const <String>[
+            'idle_seconds',
+            'idleSeconds',
+          ]);
+    final double? bEngineSec = backendSummary == null
+        ? null
+        : asDoubleOrNull(backendSummary, const <String>[
+            'engine_on_seconds',
+            'engineOnSeconds',
+          ]);
+    final double? bStartOdo = backendSummary == null
+        ? null
+        : asDoubleOrNull(backendSummary, const <String>[
+            'start_odometer',
+            'startOdometer',
+            'start_odo',
+            'startOdo',
+          ]);
+    final double? bEndOdo = backendSummary == null
+        ? null
+        : asDoubleOrNull(backendSummary, const <String>[
+            'end_odometer',
+            'endOdometer',
+            'end_odo',
+            'endOdo',
+          ]);
+
+    final double startFuel = bStartFuel ?? fallbackStartFuel;
+    final double endFuel = bEndFuel ?? fallbackEndFuel;
+
+    final double eventsFillSum = fallbackRefuels.fold<double>(
+        0.0, (double s, Map<String, dynamic> r) => s + ((r['liters'] as num?)?.toDouble() ?? 0.0));
+    final double eventsTheftSum = fallbackThefts.fold<double>(
+        0.0, (double s, Map<String, dynamic> t) => s + ((t['liters'] as num?)?.toDouble() ?? 0.0));
+
+    final double totalFill = backendEvents.responded
+        ? (backendEvents.refuels.isNotEmpty ? eventsFillSum : (bFill ?? 0.0))
+        : (bFill ?? eventsFillSum);
+    final double totalTheft = backendEvents.responded
+        ? (backendEvents.thefts.isNotEmpty ? eventsTheftSum : (bTheft ?? 0.0))
+        : (bTheft ?? eventsTheftSum);
+
+    final int refuelCount = backendEvents.responded
+        ? backendEvents.refuels.length
+        : (fallbackRefuels.isNotEmpty ? fallbackRefuels.length : (totalFill > 0 ? 1 : 0));
+    final int drainCount = backendEvents.responded
+        ? backendEvents.thefts.length
+        : (fallbackThefts.isNotEmpty ? fallbackThefts.length : (totalTheft > 0 ? 1 : 0));
+
+    final double fuelConsumed = bConsumed ??
+        ((max(0.0, startFuel + totalFill - endFuel - totalTheft) * 10).round() / 10.0);
+
+    double distKm = bDistance ?? fallbackDistKm;
+    if (distKm <= 0 && parsedPoints.length >= 2) {
+      final double sOdo = parsedPoints.first.odo;
+      final double eOdo = parsedPoints.last.odo;
+      if (eOdo >= sOdo && sOdo > 0) {
+        distKm = ((eOdo - sOdo) * 10).round() / 10.0;
+      }
+    }
+
+    final double movingHrsExact =
+        bRunSec != null ? (bRunSec / 3600.0) : (fallbackMovingMin / 60.0);
+    final double idleHrsExact =
+        bIdleSec != null ? (bIdleSec / 3600.0) : (fallbackIdleMin / 60.0);
+    final double exactEngineHours = bEngineSec != null && bEngineSec > 0
+        ? (bEngineSec / 3600.0)
+        : (movingHrsExact + idleHrsExact);
+
+    final double kmpl = bKmpl ??
+        ((fuelConsumed > 0 && distKm > 0)
+            ? ((distKm / fuelConsumed) * 100).round() / 100.0
+            : 0.0);
+    final double lphVal = bLph ??
+        ((fuelConsumed > 0 && exactEngineHours > 0)
+            ? ((fuelConsumed / exactEngineHours) * 100).round() / 100.0
+            : 0.0);
+
+    double startOdoKm =
+        bStartOdo ?? (parsedPoints.isNotEmpty ? parsedPoints.first.odo : 0.0);
+    double endOdoKm =
+        bEndOdo ?? (parsedPoints.isNotEmpty ? parsedPoints.last.odo : 0.0);
+    if (startOdoKm > 10000000) startOdoKm = startOdoKm / 1000.0;
+    if (endOdoKm > 10000000) endOdoKm = endOdoKm / 1000.0;
+    if (bEndOdo == null &&
+        parsedPoints.isNotEmpty &&
+        endOdoKm <= startOdoKm &&
+        distKm > 0) {
+      endOdoKm = ((startOdoKm + distKm) * 10).round() / 10.0;
+    }
+
+    return FuelReportSummary(
+      startDate: start,
+      endDate: end,
+      totalFuelConsumed: fuelConsumed,
+      tripDistance: distKm,
+      totalFuelFill: totalFill,
+      theftDrain: totalTheft,
+      startFuel: startFuel,
+      endFuel: endFuel,
+      refuelCount: refuelCount,
+      drainCount: drainCount,
+      kmpl: kmpl,
+      lph: lphVal > 0 ? lphVal : null,
+      startOdo: startOdoKm,
+      endOdo: endOdoKm,
+      movingHours: (movingHrsExact * 10).round() / 10.0,
+      idleHours: (idleHrsExact * 10).round() / 10.0,
+      engineOnHours: exactEngineHours,
+      maxSpeed: fallbackMaxSpd.roundToDouble(),
+      avgSpeed: fallbackAvgSpd.roundToDouble(),
+      tankSize: tankSize,
+      fuelPercent:
+          tankSize > 0 ? ((endFuel / tankSize) * 100.0).clamp(0.0, 100.0) : 0.0,
+      currentStatus: fallbackStatus,
+      currentSpeed: fallbackSpeed,
+      vehicleGroup: vehicle?.type ?? 'All Groups',
+    );
+  }
+
+  static double? _extractBackendCalibratedFuel(Map<String, dynamic> pt) {
+    const List<String> backendKeys = <String>[
+      'filtered_fuel',
+      'filteredFuel',
+      'filter_fuel',
+      'filterFuel',
+      'fuel_filtered',
+      'fuelFiltered',
+      'smooth_fuel',
+      'smoothed_fuel',
+      'smoothFuel',
+      'smoothedFuel',
+      'fuel_smooth',
+      'settled_fuel',
+      'settledFuel',
+      'calibrated_fuel',
+      'calibratedFuel',
+      'normalized_fuel',
+      'normalizedFuel',
+      'fuel_litres',
+      'fuelLitres',
+      'fuel_liters',
+      'fuelLiters',
+      'current_fuel_level',
+      'currentFuelLevel',
+      'current_fuel',
+      'currentFuel',
+    ];
+    double? val = asDoubleOrNull(pt, backendKeys);
+    if (val == null && pt['attributes'] is Map) {
+      val = asDoubleOrNull(
+          Map<String, dynamic>.from(pt['attributes'] as Map), backendKeys);
+    }
+    if (val != null && val > 1000 && val < 10000) {
+      val = val / 10.0;
+    }
+    return val;
+  }
+
+  static bool _rowMatchesVehicleOrUnscoped(
+    Map<String, dynamic> row,
+    String vehicleId,
+    Vehicle? vehicle,
+  ) {
+    final String? rowId = (row['vehicle_id'] ??
+            row['vehicleId'] ??
+            row['deviceId'] ??
+            row['device_id'])
+        ?.toString()
+        .trim();
+    final String? rowPlate = (row['plate'] ?? row['registrationNumber'])
+        ?.toString()
+        .trim();
+    final String? rowName = (row['vehicle_name'] ??
+            row['vehicleName'] ??
+            row['name'])
+        ?.toString()
+        .trim();
+
+    if ((rowId == null || rowId.isEmpty) &&
+        (rowPlate == null || rowPlate.isEmpty) &&
+        (rowName == null || rowName.isEmpty)) {
+      return true;
+    }
+    if (rowId != null && rowId.isNotEmpty) {
+      if (rowId == vehicleId) return true;
+      if (vehicle != null &&
+          vehicle.deviceId.isNotEmpty &&
+          rowId == vehicle.deviceId) {
+        return true;
+      }
+      return false;
+    }
+    if (vehicle != null) {
+      if (rowPlate != null && rowPlate.isNotEmpty) {
+        final String p = rowPlate.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+        final String vP = vehicle.registrationNumber.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+        if (vP.isNotEmpty && p == vP) return true;
+      }
+      if (rowName != null && rowName.isNotEmpty) {
+        final String n = rowName.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+        final String vN = vehicle.name.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+        final String vD = vehicle.displayName.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+        if ((vN.isNotEmpty && n == vN) || (vD.isNotEmpty && n == vD)) return true;
+      }
+    }
+    return false;
+  }
+
+  static Map<String, dynamic>? _extractMatchingVehicleRow(
+    dynamic payload,
+    String vehicleId,
+    Vehicle? vehicle,
+  ) {
+    if (payload == null) return null;
+    List<Map<String, dynamic>> rows = <Map<String, dynamic>>[];
+
+    if (payload is List) {
+      rows = asMapList(payload);
+    } else if (payload is Map) {
+      final Map<String, dynamic> map = Map<String, dynamic>.from(payload);
+      final dynamic nested = map['data'] ??
+          map['rows'] ??
+          map['results'] ??
+          map['records'] ??
+          map['items'];
+      if (nested is List) {
+        rows = asMapList(nested);
+      } else if (nested is Map) {
+        rows = <Map<String, dynamic>>[Map<String, dynamic>.from(nested)];
+      } else if (map.containsKey('consumption') ||
+          map.containsKey('start_fuel') ||
+          map.containsKey('startFuel') ||
+          map.containsKey('total_refill') ||
+          map.containsKey('total_theft')) {
+        rows = <Map<String, dynamic>>[map];
+      }
+      if (rows.isEmpty && map['summary'] is Map) {
+        rows = <Map<String, dynamic>>[
+          Map<String, dynamic>.from(map['summary'] as Map)
+        ];
+      }
+    }
+
+    for (final Map<String, dynamic> r in rows) {
+      if (_rowMatchesVehicleOrUnscoped(r, vehicleId, vehicle)) {
+        return r;
+      }
+    }
+    return null;
+  }
+
+  static List<Map<String, dynamic>> _extractEventList(dynamic payload) {
+    if (payload == null) return const <Map<String, dynamic>>[];
+    if (payload is List) return asMapList(payload);
+    if (payload is Map) {
+      final Map<String, dynamic> map = Map<String, dynamic>.from(payload);
+      final List<Map<String, dynamic>> combined = <Map<String, dynamic>>[];
+      for (final String key in const <String>[
+        'data',
+        'rows',
+        'results',
+        'records',
+        'items',
+        'events',
+        'refills',
+        'thefts',
+      ]) {
+        final dynamic v = map[key];
+        if (v is List) {
+          combined.addAll(asMapList(v));
+        }
+      }
+      if (combined.isNotEmpty) return combined;
+      if (map['data'] is Map) {
+        return _extractEventList(map['data']);
+      }
+    }
+    return const <Map<String, dynamic>>[];
   }
 
   /// Downsamples points according to interval bucket duration.

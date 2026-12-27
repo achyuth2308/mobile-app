@@ -14,6 +14,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/geocoder.dart';
+import '../../../core/utils/vehicle_icons.dart';
 import '../../../data/models/trip.dart';
 import '../../../data/models/vehicle.dart';
 import '../../../providers/core_providers.dart';
@@ -85,22 +86,8 @@ String _formatTime(DateTime? d) {
 
 String _formatDateShort(DateTime? d) => _toIstString(d, Fmt.dateShort);
 
-IconData _getVehicleTypeIcon(String? type) {
-  final String t = (type ?? '').toLowerCase();
-  if (t.contains('bike') || t.contains('motorcycle') || t.contains('scooter')) {
-    return Icons.two_wheeler_rounded;
-  }
-  if (t.contains('truck') || t.contains('lorry') || t.contains('tipper')) {
-    return Icons.local_shipping_rounded;
-  }
-  if (t.contains('bus')) {
-    return Icons.directions_bus_rounded;
-  }
-  if (t.contains('tractor') || t.contains('jcb')) {
-    return Icons.agriculture_rounded;
-  }
-  return Icons.directions_car_rounded;
-}
+IconData _getVehicleTypeIcon(String? type) =>
+    VehicleIcons.forType(type ?? '');
 
 /// Historical route playback.
 ///

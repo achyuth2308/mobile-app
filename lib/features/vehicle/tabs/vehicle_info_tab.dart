@@ -11,6 +11,7 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/geocoder.dart';
+import '../../../core/utils/vehicle_icons.dart';
 import '../../../data/models/route.dart';
 import '../../../data/models/user_trip.dart';
 import '../../../data/models/vehicle.dart';
@@ -56,12 +57,7 @@ class _VehicleInfoTabState extends ConsumerState<VehicleInfoTab> {
 
     if (v == null) return const SizedBox.shrink();
 
-    final IconData vehicleIcon = switch (v.displayType.toLowerCase()) {
-      'truck' || 'tipper' || 'lorry' => Icons.local_shipping_rounded,
-      'bike' || 'motorcycle' || 'scooter' => Icons.two_wheeler_rounded,
-      'bus' => Icons.directions_bus_rounded,
-      _ => Icons.directions_car_rounded,
-    };
+    final IconData vehicleIcon = VehicleIcons.forType(v.displayType);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(Gap.md, Gap.sm, Gap.md, Gap.xxl),

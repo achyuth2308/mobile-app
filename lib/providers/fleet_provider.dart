@@ -225,29 +225,32 @@ class FleetController extends Notifier<FleetState> {
       };
 
       final List<Vehicle> merged = incomingMap.values.map((Vehicle incoming) {
-        // If an in-flight socket frame is buffered, prefer the live socket frame
+        // If an in-flight socket frame is buffered, keep its fresher telemetry
+        // on top of the authoritative REST record so admin edits (vehicle type,
+        // metadata, name, speed limit, etc.) take effect immediately.
         final Vehicle? pendingSocketFrame = _pending[incoming.id];
-        if (pendingSocketFrame != null) return pendingSocketFrame;
+        if (pendingSocketFrame != null) {
+          return incoming.mergeNewerTelemetry(pendingSocketFrame);
+        }
 
         final Vehicle? existing = current[incoming.id];
         if (existing == null) return incoming;
 
         if (incoming.lastPacketAt == null && existing.lastPacketAt != null) {
-          return existing;
+          return incoming.mergeNewerTelemetry(existing);
         }
 
         final DateTime? a = existing.lastPacketAt;
         final DateTime? b = incoming.lastPacketAt;
-        // Never let REST polling rewind an active vehicle to an older packet.
-        // If the vehicle is currently moving, give live socket telemetry precedence over REST snapshots
-        // unless REST is significantly newer (>15s), preventing snapshot position rollbacks.
+        // Never let REST polling rewind an active vehicle to an older packet,
+        // while always taking updated admin/vehicle configuration from REST.
         if (a != null && b != null) {
-          if (!b.isAfter(a)) return existing;
+          if (!b.isAfter(a)) return incoming.mergeNewerTelemetry(existing);
           if (existing.status == VehicleStatus.moving &&
               b.difference(a).inSeconds < 15) {
             // Retain fresher socket location if REST coordinates are identical or older
             if (existing.hasLocation && incoming.hasLocation) {
-              return existing;
+              return incoming.mergeNewerTelemetry(existing);
             }
           }
         }
@@ -575,6 +578,7 @@ class FleetController extends Notifier<FleetState> {
     switch (event.name) {
       case 'fleet:update':
       case 'vehicle:update':
+      case 'vehicle:updated':
       case 'location:update':
       case 'position:update':
       case 'positions':

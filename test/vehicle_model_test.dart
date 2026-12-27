@@ -220,4 +220,85 @@ void main() {
       expect(v.isOverspeeding, isFalse); // default is 60
     });
   });
+
+  group('Admin vehicleType parsing & live/REST sync', () {
+    test('reads vehicleType from metadata/vehicle_type over placeholder type', () {
+      final Vehicle fromMeta = Vehicle.fromJson(<String, dynamic>{
+        '_id': 'v1',
+        'name': 'Unit 1',
+        'type': 'car',
+        'metadata': <String, dynamic>{'vehicleTypeSelect': 'Excavator'},
+      });
+      expect(fromMeta.type, 'excavator');
+      expect(fromMeta.displayType, 'hitachi');
+
+      final Vehicle fromSnake = Vehicle.fromJson(<String, dynamic>{
+        '_id': 'v2',
+        'name': 'Unit 2',
+        'type': 'default',
+        'vehicle_type': 'Mining Tipper',
+      });
+      expect(fromSnake.type, 'mining tipper');
+      expect(fromSnake.displayType, 'tipper');
+    });
+
+    test('mergeNewerTelemetry keeps fresh GPS telemetry while adopting updated admin type', () {
+      final DateTime t0 = DateTime.utc(2026, 3, 27, 9, 0, 0);
+      final DateTime t1 = t0.add(const Duration(seconds: 20));
+      final Vehicle cachedWithNewerTelemetry = Vehicle(
+        id: 'v1',
+        name: 'Old Name',
+        type: 'car',
+        latitude: 17.5,
+        longitude: 78.5,
+        speed: 48.0,
+        lastPacketAt: t1,
+        raw: const <String, dynamic>{'type': 'car'},
+      );
+      final Vehicle incomingFromRest = Vehicle.fromJson(<String, dynamic>{
+        '_id': 'v1',
+        'name': 'Updated Name',
+        'vehicleType': 'Bus',
+        'lastLocation': <String, dynamic>{
+          'latitude': 17.4,
+          'longitude': 78.4,
+          'speed': 30.0,
+          'timestamp': t0.toIso8601String(),
+        },
+      });
+
+      final Vehicle merged =
+          incomingFromRest.mergeNewerTelemetry(cachedWithNewerTelemetry);
+      expect(merged.type, 'bus');
+      expect(merged.displayType, 'bus');
+      expect(merged.name, 'Updated Name');
+      // Preserved newer live coordinates/speed:
+      expect(merged.latitude, 17.5);
+      expect(merged.speed, 48.0);
+      expect(merged.lastPacketAt, t1);
+    });
+
+    test('mergeLive updates type when socket frame includes explicit vehicleType', () {
+      const Vehicle base = Vehicle(id: 'v1', name: 'Unit 1', type: 'car');
+      final Vehicle gpsOnly = base.mergeLive(<String, dynamic>{'speed': 35});
+      expect(gpsOnly.type, 'car');
+
+      final Vehicle withAdminUpdate = base.mergeLive(<String, dynamic>{
+        'vehicleType': 'JCB',
+      });
+      expect(withAdminUpdate.type, 'jcb');
+      expect(withAdminUpdate.displayType, 'jcb');
+
+      final Vehicle tankerVehicle = Vehicle.fromJson(<String, dynamic>{
+        '_id': 'v3',
+        'name': 'Fuel Unit 3',
+        'vehicleType': 'Tanker',
+      });
+      expect(tankerVehicle.displayType, 'tanker');
+      expect(
+        tankerVehicle.statusAssetPath,
+        'assets/images/vehicles/tanker_unreachable.png',
+      );
+    });
+  });
 }

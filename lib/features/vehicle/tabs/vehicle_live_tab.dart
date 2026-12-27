@@ -12,6 +12,7 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/share_helper.dart';
+import '../../../core/utils/vehicle_icons.dart';
 import '../../../data/models/vehicle.dart';
 import '../../../providers/core_providers.dart';
 import '../../../providers/fleet_provider.dart';
@@ -532,12 +533,8 @@ class _LiveQuickActions extends StatelessWidget {
     final ColorScheme scheme = theme.colorScheme;
     final bool isDark = theme.brightness == Brightness.dark;
 
-    final IconData vehicleMovingIcon = switch (vehicle.displayType.toLowerCase()) {
-      'truck' || 'tipper' || 'lorry' => Icons.local_shipping_rounded,
-      'bike' || 'motorcycle' || 'scooter' => Icons.two_wheeler_rounded,
-      'bus' => Icons.directions_bus_rounded,
-      _ => Icons.directions_car_rounded,
-    };
+    final IconData vehicleMovingIcon =
+        VehicleIcons.forType(vehicle.displayType);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

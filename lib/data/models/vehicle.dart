@@ -132,6 +132,95 @@ class Vehicle extends Equatable {
   /// Estimated or expected fuel economy in km/L (for non-sensor or calibrated fuel vehicles).
   final double? estimatedMileage;
 
+  static const Set<String> _genericVehicleTypes = <String>{
+    '',
+    'default',
+    'general',
+    'vehicle',
+    'unknown',
+    'other',
+    'none',
+    'null',
+    'undefined',
+  };
+
+  static String? _pickSpecificType(
+    Map<String, dynamic> map,
+    List<String> keys, {
+    bool allowGeneric = false,
+  }) {
+    for (final String k in keys) {
+      final dynamic rawVal = map[k];
+      if (rawVal == null) continue;
+      final String val = rawVal.toString().trim().toLowerCase();
+      if (val.isEmpty) continue;
+      if (!allowGeneric && _genericVehicleTypes.contains(val)) continue;
+      return val;
+    }
+    return null;
+  }
+
+  static String _extractVehicleType(
+    Map<String, dynamic> json,
+    Map<String, dynamic> jsonAttrs,
+    Map<String, dynamic> device,
+  ) {
+    final Map<String, dynamic> meta = asMap(json, <String>['metadata', 'meta']);
+    const List<String> adminTypeKeys = <String>[
+      'vehicleType',
+      'vehicle_type',
+      'vehicleTypeSelect',
+      'vehicle_type_select',
+    ];
+    const List<String> metaTypeKeys = <String>[
+      'vehicleType',
+      'vehicle_type',
+      'vehicleTypeSelect',
+      'vehicle_type_select',
+      'type',
+      'vehicleCategory',
+      'vehicle_category',
+      'modeOfVehicle',
+      'category',
+      'icon',
+    ];
+    const List<String> topTypeKeys = <String>[
+      'type',
+      'vehicleCategory',
+      'vehicle_category',
+      'modeOfVehicle',
+      'category',
+      'icon',
+    ];
+
+    return _pickSpecificType(json, adminTypeKeys) ??
+        _pickSpecificType(meta, metaTypeKeys) ??
+        _pickSpecificType(jsonAttrs, adminTypeKeys) ??
+        _pickSpecificType(json, topTypeKeys) ??
+        _pickSpecificType(device, <String>[...adminTypeKeys, 'type', 'category']) ??
+        _pickSpecificType(json, <String>['model']) ??
+        _pickSpecificType(device, <String>['model']) ??
+        _pickSpecificType(json, <String>[...adminTypeKeys, 'type'], allowGeneric: true) ??
+        'car';
+  }
+
+  static bool _hasExplicitVehicleType(Map<String, dynamic> frame) {
+    final Map<String, dynamic> meta = asMap(frame, <String>['metadata', 'meta']);
+    const List<String> keys = <String>[
+      'vehicleType',
+      'vehicle_type',
+      'vehicleTypeSelect',
+      'vehicle_type_select',
+      'type',
+      'vehicleCategory',
+      'vehicle_category',
+      'modeOfVehicle',
+      'category',
+    ];
+    return _pickSpecificType(frame, keys) != null ||
+        _pickSpecificType(meta, keys) != null;
+  }
+
   String get displayType {
     final String lowerType = type.toLowerCase().trim();
     final String lowerName = name.toLowerCase();
@@ -144,7 +233,7 @@ class Vehicle extends Equatable {
         lowerType == 'mini_bus') {
       return 'bus';
     }
-    if (lowerType == 'car'|| lowerType == 'taxi' || lowerType == 'cab') {
+    if (lowerType == 'car' || lowerType == 'taxi' || lowerType == 'cab') {
       return 'car';
     }
     if (lowerType == 'generator' ||
@@ -176,7 +265,7 @@ class Vehicle extends Equatable {
         lowerType == 'mobile_crane') {
       return 'crane';
     }
-    if (lowerType == 'tipper' || lowerType == 'dumper') {
+    if (lowerType == 'tipper' || lowerType == 'dumper' || lowerType == 'hyva') {
       return 'tipper';
     }
     if (lowerType == 'hitachi' ||
@@ -193,12 +282,15 @@ class Vehicle extends Equatable {
     if (lowerType == 'scooter' ||
         lowerType == 'scooty' ||
         lowerType == 'vespa' ||
-        lowerType == 'activa') {
+        lowerType == 'activa' ||
+        lowerType == 'moped') {
       return 'scooter';
     }
     if (lowerType == 'bike' ||
         lowerType == 'motorcycle' ||
-        lowerType == 'two-wheeler') {
+        lowerType == 'motorbike' ||
+        lowerType == 'two-wheeler' ||
+        lowerType == 'two_wheeler') {
       return 'bike';
     }
     if (lowerType == 'lorry' ||
@@ -213,12 +305,127 @@ class Vehicle extends Equatable {
         lowerType == '16_wheeler') {
       return 'lorry';
     }
+    if (lowerType == 'tanker' ||
+        lowerType == 'fuel_tanker' ||
+        lowerType == 'oil_tanker' ||
+        lowerType == 'water_tanker' ||
+        lowerType == 'bowser') {
+      return 'tanker';
+    }
     if (lowerType == 'truck' ||
         lowerType == 'trailer' ||
         lowerType == 'container' ||
         lowerType == 'cargo_truck' ||
         lowerType == 'heavy_truck') {
       return 'truck';
+    }
+
+    // 1b. Normalized keyword matches on admin-saved labels (e.g. "Heavy Truck",
+    // "Mining Tipper", "DG Set", "Two Wheeler", "SUV", "Van").
+    if (lowerType.isNotEmpty && !_genericVehicleTypes.contains(lowerType)) {
+      if (lowerType.contains('ambulance')) return 'ambulance';
+      if (lowerType.contains('generator') ||
+          lowerType.contains('genset') ||
+          lowerType.contains('dg set') ||
+          lowerType.contains('dg_set') ||
+          lowerType.contains('dgset')) {
+        return 'generator';
+      }
+      if (lowerType.contains('borewell') ||
+          lowerType.contains('drilling') ||
+          lowerType.contains('rig')) {
+        return 'borewell';
+      }
+      if (lowerType.contains('crane')) return 'crane';
+      if (lowerType.contains('tipper') ||
+          lowerType.contains('dumper') ||
+          lowerType.contains('hyva')) {
+        return 'tipper';
+      }
+      if (lowerType.contains('hitachi') ||
+          lowerType.contains('excavator') ||
+          lowerType.contains('poclain')) {
+        return 'hitachi';
+      }
+      if (lowerType.contains('jcb') ||
+          lowerType.contains('backhoe') ||
+          lowerType.contains('loader') ||
+          lowerType.contains('dozer') ||
+          lowerType.contains('earthmover') ||
+          lowerType.contains('grader') ||
+          lowerType.contains('roller')) {
+        return 'jcb';
+      }
+      if (lowerType.contains('tractor') || lowerType.contains('harvester')) {
+        return 'tractor';
+      }
+      if (lowerType.contains('rickshaw') ||
+          lowerType.contains('tuktuk') ||
+          lowerType.contains('tuk-tuk') ||
+          lowerType.contains('3-wheeler') ||
+          lowerType.contains('3 wheeler') ||
+          lowerType.contains('three-wheeler') ||
+          lowerType.contains('three wheeler') ||
+          RegExp(r'\bauto\b').hasMatch(lowerType)) {
+        return 'auto';
+      }
+      if (lowerType.contains('scooter') ||
+          lowerType.contains('scooty') ||
+          lowerType.contains('vespa') ||
+          lowerType.contains('activa') ||
+          lowerType.contains('moped')) {
+        return 'scooter';
+      }
+      if (lowerType.contains('bike') ||
+          lowerType.contains('motorcycle') ||
+          lowerType.contains('two-wheeler') ||
+          lowerType.contains('two wheeler') ||
+          lowerType.contains('2-wheeler') ||
+          lowerType.contains('2 wheeler')) {
+        return 'bike';
+      }
+      if (RegExp(r'\bbus\b').hasMatch(lowerType) ||
+          lowerType.contains('minibus') ||
+          lowerType.contains('mini_bus') ||
+          lowerType.contains('coach') ||
+          lowerType.contains('traveller') ||
+          lowerType.contains('traveler')) {
+        return 'bus';
+      }
+      if (lowerType.contains('lorry') ||
+          lowerType.contains('multiaxle') ||
+          lowerType.contains('multi-axle') ||
+          lowerType.contains('wheeler')) {
+        return 'lorry';
+      }
+      if (lowerType.contains('tanker') || lowerType.contains('bowser')) {
+        return 'tanker';
+      }
+      if (lowerType.contains('truck') ||
+          lowerType.contains('trailer') ||
+          lowerType.contains('container') ||
+          lowerType.contains('pickup') ||
+          lowerType.contains('pick-up') ||
+          lowerType.contains('cargo') ||
+          lowerType.contains('hgv') ||
+          lowerType.contains('lcv') ||
+          lowerType.contains('hcv') ||
+          lowerType.contains('tempo') ||
+          lowerType.contains('goods')) {
+        return 'truck';
+      }
+      if (RegExp(r'\bcar\b').hasMatch(lowerType) ||
+          lowerType.contains('taxi') ||
+          lowerType.contains('cab') ||
+          lowerType.contains('suv') ||
+          lowerType.contains('sedan') ||
+          lowerType.contains('hatchback') ||
+          lowerType.contains('jeep') ||
+          lowerType.contains('mpv') ||
+          RegExp(r'\bvan\b').hasMatch(lowerType) ||
+          lowerType.contains('minivan')) {
+        return 'car';
+      }
     }
 
     // 2. Next, check name clues if type is generic/empty
@@ -270,6 +477,9 @@ class Vehicle extends Equatable {
         lowerName.contains('motorcycle') ||
         lowerName.contains('motor')) {
       return 'bike';
+    }
+    if (lowerName.contains('tanker') || lowerName.contains('bowser')) {
+      return 'tanker';
     }
     if (lowerName.contains('lorry')) return 'lorry';
     if (lowerName.contains('truck') ||
@@ -1158,9 +1368,7 @@ class Vehicle extends Equatable {
         'organization',
         'org',
       ]),
-      type: asString(json, <String>['type', 'model', 'vehicleType', 'category'],
-              fallback: 'car')
-          .toLowerCase(),
+      type: _extractVehicleType(json, jsonAttrs, device),
       driverName: asStringOrNull(json, <String>[
         'driverName',
         'driver',
@@ -1535,6 +1743,8 @@ class Vehicle extends Equatable {
       ...frame,
     });
 
+    final bool hasExplicitType = _hasExplicitVehicleType(frame);
+
     final bool hasExplicitSpeed = frame.containsKey('speed') ||
         frame.containsKey('currentSpeed') ||
         frame.containsKey('spd') ||
@@ -1675,6 +1885,7 @@ class Vehicle extends Equatable {
     final double effectiveSpeed = hasExplicitSpeed ? incoming.speed : (incoming.speed != 0 ? incoming.speed : speed);
 
     final Vehicle mergedDraft = copyWith(
+      type: hasExplicitType ? incoming.type : type,
       latitude: acceptLocation ? (incoming.latitude ?? latitude) : latitude,
       longitude: acceptLocation ? (incoming.longitude ?? longitude) : longitude,
       speed: effectiveSpeed,
@@ -1769,9 +1980,46 @@ class Vehicle extends Equatable {
     return mergedDraft.copyWith(statusChangedAt: finalStatusChangedAt);
   }
 
+  /// Returns `this` (an authoritative REST snapshot from `/vehicles`)
+  /// overlaid with fresher live telemetry from [telemetry] so admin edits such
+  /// as `type`, `name`, `metadata`, or thresholds are never discarded when the
+  /// cached or socket frame has an equal or newer GPS packet timestamp.
+  Vehicle mergeNewerTelemetry(Vehicle telemetry) {
+    final Map<String, dynamic> mergedRaw = <String, dynamic>{
+      ...telemetry.raw,
+      ...raw,
+    };
+    return copyWith(
+      latitude: telemetry.latitude ?? latitude,
+      longitude: telemetry.longitude ?? longitude,
+      speed: telemetry.speed,
+      heading: telemetry.heading != 0 ? telemetry.heading : heading,
+      ignition: telemetry.ignition,
+      isMoving: telemetry.isMoving,
+      isImmobilized: telemetry.isImmobilized,
+      isAcOff: telemetry.isAcOff,
+      isOnline: telemetry.isOnline,
+      odometer: telemetry.odometer ?? odometer,
+      fuelLevel: telemetry.fuelLevel ?? fuelLevel,
+      fuelUsed: telemetry.fuelUsed ?? fuelUsed,
+      estimatedMileage: estimatedMileage ?? telemetry.estimatedMileage,
+      batteryLevel: telemetry.batteryLevel ?? batteryLevel,
+      gsmSignal: telemetry.gsmSignal ?? gsmSignal,
+      satellites: telemetry.satellites ?? satellites,
+      address: telemetry.address ?? address,
+      lastPacketAt: telemetry.lastPacketAt ?? lastPacketAt,
+      statusChangedAt: telemetry.statusChangedAt ?? statusChangedAt,
+      todayDistanceKm: telemetry.todayDistanceKm ?? todayDistanceKm,
+      rawStatus: telemetry.rawStatus,
+      clearRawStatus: telemetry.rawStatus == null,
+      raw: mergedRaw,
+    );
+  }
+
   Vehicle copyWith({
     String? name,
     String? registrationNumber,
+    String? type,
     String? driverName,
     String? driverPhone,
     double? latitude,
@@ -1812,7 +2060,7 @@ class Vehicle extends Equatable {
         deviceId: deviceId,
         orgId: orgId,
         orgName: orgName ?? this.orgName,
-        type: type,
+        type: type ?? this.type,
         driverName: driverName ?? this.driverName,
         driverPhone: driverPhone ?? this.driverPhone,
         latitude: latitude ?? this.latitude,

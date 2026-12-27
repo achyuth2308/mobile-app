@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/geocoder.dart';
+import '../../core/utils/vehicle_icons.dart';
 import '../../data/models/vehicle.dart';
 
 /// Modern, compact elevated map popup card that floats above a vehicle marker
@@ -182,22 +183,8 @@ class _VehicleMarkerCalloutCardState extends State<VehicleMarkerCalloutCard> {
     }
   }
 
-  IconData _getVehicleIcon() {
-    final String t = (widget.vehicleType ?? '').toLowerCase();
-    if (t.contains('bike') || t.contains('motorcycle') || t.contains('scooter')) {
-      return Icons.two_wheeler_rounded;
-    }
-    if (t.contains('truck') || t.contains('lorry') || t.contains('tipper')) {
-      return Icons.local_shipping_rounded;
-    }
-    if (t.contains('bus')) {
-      return Icons.directions_bus_rounded;
-    }
-    if (t.contains('tractor') || t.contains('jcb')) {
-      return Icons.agriculture_rounded;
-    }
-    return Icons.directions_car_rounded;
-  }
+  IconData _getVehicleIcon() =>
+      VehicleIcons.forType(widget.vehicleType ?? '');
 
   @override
   Widget build(BuildContext context) {

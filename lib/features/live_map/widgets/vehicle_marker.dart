@@ -185,7 +185,7 @@ class _VehicleMarkerPinState extends State<VehicleMarkerPin>
                           ],
                         ),
                         child: Icon(
-                          VehicleIcons.forType(widget.vehicle.type),
+                          VehicleIcons.forType(widget.vehicle.displayType),
                           color: Colors.white,
                           size: 15.5,
                         ),

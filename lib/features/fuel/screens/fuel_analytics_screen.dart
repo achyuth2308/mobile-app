@@ -268,106 +268,48 @@ class FuelAnalyticsScreen extends ConsumerWidget {
                 }).toList()
               : data.points;
 
+          // Keep backend refill/theft events and summary as source of truth; if backend
+          // tagged events with a tank/sensor index, filter to the active sensor.
           List<Map<String, dynamic>> activeRefuelEvents = data.refuelEvents;
           List<Map<String, dynamic>> activeTheftEvents = data.theftEvents;
-          double activeTotalFill = summary.totalFuelFill;
-          double activeTheftDrain = summary.theftDrain;
 
-          if (hasDualSensors && chartPoints.length >= 2) {
-            final List<Map<String, dynamic>> tRefuels = <Map<String, dynamic>>[];
-            final List<Map<String, dynamic>> tThefts = <Map<String, dynamic>>[];
-            double fillSum = 0.0;
-            double theftSum = 0.0;
-            final double minEventLitres =
-                (activeTankCap * 0.04).clamp(5.0, 15.0);
-
-            int i = 0;
-            while (i < chartPoints.length - 1) {
-              final double startF = chartPoints[i].displayFuel;
-              final double nextF = chartPoints[i + 1].displayFuel;
-              final double step = nextF - startF;
-
-              if (step > 1.5) {
-                int j = i + 1;
-                int peakIdx = j;
-                double peakF = nextF;
-                while (j + 1 < chartPoints.length &&
-                    chartPoints[j + 1].displayFuel > peakF + 0.2) {
-                  j++;
-                  peakF = chartPoints[j].displayFuel;
-                  peakIdx = j;
-                }
-                final double gain = peakF - startF;
-                if (gain >= minEventLitres) {
-                  fillSum += gain;
-                  tRefuels.add(<String, dynamic>{
-                    'timestamp': chartPoints[peakIdx].timestamp,
-                    'liters': gain,
-                    'litres': gain,
-                    'startFuel': startF,
-                    'endFuel': peakF,
-                    'address': chartPoints[peakIdx].address,
-                  });
-                }
-                i = peakIdx;
-                continue;
-              }
-
-              if (step < -1.5 && chartPoints[i].speed <= 2.0) {
-                int j = i + 1;
-                double troughF = nextF;
-                while (j + 1 < chartPoints.length &&
-                    chartPoints[j + 1].displayFuel <= troughF + 1.0 &&
-                    chartPoints[j + 1].speed <= 2.0) {
-                  j++;
-                  if (chartPoints[j].displayFuel < troughF) {
-                    troughF = chartPoints[j].displayFuel;
-                  }
-                }
-                final double drop = startF - troughF;
-                if (drop >= minEventLitres) {
-                  theftSum += drop;
-                  tThefts.add(<String, dynamic>{
-                    'timestamp': chartPoints[j].timestamp,
-                    'liters': drop,
-                    'litres': drop,
-                    'startFuel': startF,
-                    'endFuel': troughF,
-                    'address': chartPoints[j].address,
-                  });
-                }
-                i = j;
-                continue;
-              }
-              i++;
-            }
-
-            activeRefuelEvents = tRefuels;
-            activeTheftEvents = tThefts;
-            activeTotalFill = fillSum;
-            activeTheftDrain = theftSum;
+          bool matchesActiveSensor(Map<String, dynamic> ev) {
+            final dynamic t = ev['tank'] ??
+                ev['tank_id'] ??
+                ev['tankId'] ??
+                ev['tankIndex'] ??
+                ev['tank_index'] ??
+                ev['sensor'] ??
+                ev['sensorIndex'];
+            if (t == null) return true;
+            final String s = t.toString().trim();
+            return s == '${state.activeSensor}' || s == 'tank${state.activeSensor}';
           }
 
-          final FuelReportSummary activeSummary =
-              hasDualSensors && chartPoints.isNotEmpty
-                  ? FuelReportSummary.calculateFromPoints(
-                      chartPoints,
-                      startDate: summary.startDate,
-                      endDate: summary.endDate,
-                      backendFill: activeTotalFill,
-                      backendTheft: activeTheftDrain,
-                      backendDistance: summary.tripDistance,
-                      movingHours: summary.movingHours,
-                      idleHours: summary.idleHours,
-                      engineOnHours: summary.effectiveEngineHours,
-                      maxSpeed: summary.maxSpeed,
-                      avgSpeed: summary.avgSpeed,
-                      tankSize: activeTankCap,
-                      currentStatus: summary.currentStatus,
-                      currentSpeed: summary.currentSpeed,
-                      vehicleGroup: summary.vehicleGroup,
-                    )
-                  : summary;
+          if (hasDualSensors) {
+            final bool anyRefuelTagged = data.refuelEvents.any((e) =>
+                e['tank'] != null ||
+                e['tank_id'] != null ||
+                e['tankId'] != null ||
+                e['tankIndex'] != null ||
+                e['sensor'] != null);
+            final bool anyTheftTagged = data.theftEvents.any((e) =>
+                e['tank'] != null ||
+                e['tank_id'] != null ||
+                e['tankId'] != null ||
+                e['tankIndex'] != null ||
+                e['sensor'] != null);
+            if (anyRefuelTagged) {
+              activeRefuelEvents =
+                  data.refuelEvents.where(matchesActiveSensor).toList();
+            }
+            if (anyTheftTagged) {
+              activeTheftEvents =
+                  data.theftEvents.where(matchesActiveSensor).toList();
+            }
+          }
+
+          final FuelReportSummary activeSummary = summary;
 
           final double currentFuel =
               chartPoints.isNotEmpty ? chartPoints.last.displayFuel : 0.0;
@@ -663,8 +605,8 @@ class FuelAnalyticsScreen extends ConsumerWidget {
                         bgColor: const Color(0xFFFFF7ED),
                         title: 'Trip Distance',
                         value: '${summary.tripDistance.toStringAsFixed(1)} km',
-                        subtitle: activeSummary.totalFuelConsumed > 0
-                            ? '${(summary.tripDistance / activeSummary.totalFuelConsumed).toStringAsFixed(1)} km/L'
+                        subtitle: activeSummary.mileageKmpl > 0
+                            ? '${activeSummary.mileageKmpl.toStringAsFixed(1)} km/L'
                             : null,
                       ),
                     ),
