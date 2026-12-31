@@ -1629,91 +1629,113 @@ Future<void> _showDisplaySerialDialog(
   WidgetRef ref,
   Vehicle vehicle,
 ) async {
-  final TextEditingController ctrl = TextEditingController(
-    text: vehicle.displaySerial?.toString() ?? '',
-  );
-  bool saving = false;
   await showDialog<void>(
     context: context,
-    builder: (BuildContext ctx) {
-      return StatefulBuilder(
-        builder: (BuildContext ctx, StateSetter setState) {
-          return AlertDialog(
-            title: Text(
-              'Display Order • ${vehicle.displayName}',
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-            ),
-            content: TextField(
-              controller: ctrl,
-              keyboardType: TextInputType.number,
-              inputFormatters: <TextInputFormatter>[
-                FilteringTextInputFormatter.digitsOnly,
-              ],
-              autofocus: true,
-              decoration: const InputDecoration(
-                labelText: 'Serial No (1, 2, 3...)',
-                hintText: 'Leave blank to use default order',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            actions: <Widget>[
-              if (vehicle.displaySerial != null)
-                TextButton(
-                  onPressed: saving
-                      ? null
-                      : () async {
-                          setState(() => saving = true);
-                          try {
-                            await ref
-                                .read(vehicleRepositoryProvider)
-                                .setDisplaySerial(vehicle.id, null);
-                            await ref.read(fleetProvider.notifier).load();
-                            if (ctx.mounted) Navigator.of(ctx).pop();
-                          } finally {
-                            if (ctx.mounted) setState(() => saving = false);
-                          }
-                        },
-                  child: const Text('Clear'),
-                ),
-              TextButton(
-                onPressed: saving ? null : () => Navigator.of(ctx).pop(),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: saving
-                    ? null
-                    : () async {
-                        final String raw = ctrl.text.trim();
-                        final int? val =
-                            raw.isEmpty ? null : int.tryParse(raw);
-                        if (raw.isNotEmpty && (val == null || val < 1)) return;
-                        setState(() => saving = true);
-                        try {
-                          await ref
-                              .read(vehicleRepositoryProvider)
-                              .setDisplaySerial(vehicle.id, val);
-                          await ref.read(fleetProvider.notifier).load();
-                          if (ctx.mounted) Navigator.of(ctx).pop();
-                        } finally {
-                          if (ctx.mounted) setState(() => saving = false);
-                        }
-                      },
-                child: saving
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Text('Save'),
-              ),
-            ],
-          );
-        },
-      );
-    },
+    builder: (BuildContext ctx) => _DisplaySerialDialog(
+      vehicle: vehicle,
+      onSave: (int? val) async {
+        await ref
+            .read(vehicleRepositoryProvider)
+            .setDisplaySerial(vehicle.id, val);
+        await ref.read(fleetProvider.notifier).load();
+      },
+    ),
   );
-  ctrl.dispose();
+}
+
+class _DisplaySerialDialog extends StatefulWidget {
+  const _DisplaySerialDialog({
+    required this.vehicle,
+    required this.onSave,
+  });
+
+  final Vehicle vehicle;
+  final Future<void> Function(int? serialNo) onSave;
+
+  @override
+  State<_DisplaySerialDialog> createState() => _DisplaySerialDialogState();
+}
+
+class _DisplaySerialDialogState extends State<_DisplaySerialDialog> {
+  late final TextEditingController _ctrl;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(
+      text: widget.vehicle.displaySerial?.toString() ?? '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit(int? val) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      await widget.onSave(val);
+      if (mounted) Navigator.of(context).pop();
+    } catch (_) {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(
+        'Display Order • ${widget.vehicle.displayName}',
+        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+      ),
+      content: TextField(
+        controller: _ctrl,
+        keyboardType: TextInputType.number,
+        inputFormatters: <TextInputFormatter>[
+          FilteringTextInputFormatter.digitsOnly,
+        ],
+        autofocus: true,
+        decoration: const InputDecoration(
+          labelText: 'Serial No (1, 2, 3...)',
+          hintText: 'Leave blank to use default order',
+          border: OutlineInputBorder(),
+        ),
+      ),
+      actions: <Widget>[
+        if (widget.vehicle.displaySerial != null)
+          TextButton(
+            onPressed: _saving ? null : () => _submit(null),
+            child: const Text('Clear'),
+          ),
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _saving
+              ? null
+              : () {
+                  final String raw = _ctrl.text.trim();
+                  final int? val = raw.isEmpty ? null : int.tryParse(raw);
+                  if (raw.isNotEmpty && (val == null || val < 1)) return;
+                  _submit(val);
+                },
+          child: _saving
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Text('Save'),
+        ),
+      ],
+    );
+  }
 }

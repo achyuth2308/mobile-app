@@ -84,6 +84,8 @@ class VehicleIcons {
         return Icons.local_taxi_rounded;
       case 'tanker':
         return Icons.propane_tank_rounded;
+      case 'bull':
+        return Icons.pets_rounded;
       case 'boat':
       case 'ship':
         return Icons.directions_boat_rounded;

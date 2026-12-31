@@ -426,9 +426,13 @@ class Vehicle extends Equatable {
           lowerType.contains('minivan')) {
         return 'car';
       }
+      if (lowerType.contains('bull')) {
+        return 'bull';
+      }
     }
 
     // 2. Next, check name clues if type is generic/empty
+    if (lowerName.contains('bull')) return 'bull';
     if (RegExp(r'\bbus\b').hasMatch(lowerName)) return 'bus';
     if (lowerName.contains('generator') ||
         lowerName.contains('genset') ||
@@ -694,8 +698,12 @@ class Vehicle extends Equatable {
   }
 
   /// Custom per-user display serial number (1, 2, 3...) synced with web portal.
-  int? get displaySerial =>
-      asIntOrNull(raw, const <String>['display_serial', 'displaySerial']);
+  int? get displaySerial {
+    final dynamic v = raw['display_serial'] ?? raw['displaySerial'];
+    if (v == null) return null;
+    if (v is int) return v;
+    return int.tryParse(v.toString());
+  }
 
   /// True if this vehicle is explicitly configured for non-sensor / manual fuel monitoring.
   bool get isNonSensorFuel {
