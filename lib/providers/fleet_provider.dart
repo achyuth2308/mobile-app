@@ -1091,7 +1091,11 @@ final Provider<List<Vehicle>> filteredVehiclesProvider =
     case FleetSortOption.batteryDesc:
       list.sort((a, b) => (b.batteryLevel ?? 0).compareTo(a.batteryLevel ?? 0));
     case FleetSortOption.statusDefault:
-      break;
+      list.sort((Vehicle a, Vehicle b) {
+        final int sa = a.displaySerial ?? 0x7fffffff;
+        final int sb = b.displaySerial ?? 0x7fffffff;
+        return sa.compareTo(sb);
+      });
   }
 
   return list;

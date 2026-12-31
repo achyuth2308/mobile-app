@@ -693,10 +693,14 @@ class Vehicle extends Equatable {
     return false;
   }
 
-  /// True if this vehicle is configured for non-sensor / manual fuel monitoring
-  /// (customers without physical hardware fuel sensors get non-sensor fuel only).
+  /// Custom per-user display serial number (1, 2, 3...) synced with web portal.
+  int? get displaySerial =>
+      asIntOrNull(raw, const <String>['display_serial', 'displaySerial']);
+
+  /// True if this vehicle is explicitly configured for non-sensor / manual fuel monitoring.
   bool get isNonSensorFuel {
-    return !hasHardwareFuelSensor;
+    return !hasHardwareFuelSensor &&
+        (_matchesManualFuelOrNonSensor || hasInitialFuelSetup);
   }
 
   /// Effective estimated or expected fuel mileage in km/L.

@@ -271,4 +271,12 @@ class VehicleRepository {
       }
     }
   }
+
+  /// Sets or clears (`null`) the customer's custom display serial number for a vehicle.
+  Future<void> setDisplaySerial(String vehicleId, int? serialNo) async {
+    await _api.put<dynamic>(
+      '/vehicles/$vehicleId/display-serial',
+      body: <String, dynamic>{'serialNo': serialNo},
+    );
+  }
 }

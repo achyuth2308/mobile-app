@@ -242,6 +242,44 @@ class VehicleCard extends ConsumerWidget {
                             ],
                           ),
                         ),
+                        const SizedBox(height: 4),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () => _showDisplaySerialDialog(context, ref, vehicle),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 7, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: vehicle.displaySerial != null
+                                  ? const Color(0xFFECFDF5)
+                                  : (isDark
+                                      ? const Color(0xFF1E293B)
+                                      : const Color(0xFFF8FAFC)),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: vehicle.displaySerial != null
+                                    ? const Color(0xFFA7F3D0)
+                                    : (isDark
+                                        ? const Color(0xFF334155)
+                                        : const Color(0xFFE2E8F0)),
+                              ),
+                            ),
+                            child: Text(
+                              vehicle.displaySerial != null
+                                  ? '#${vehicle.displaySerial}'
+                                  : 'Set #',
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                                color: vehicle.displaySerial != null
+                                    ? const Color(0xFF047857)
+                                    : (isDark
+                                        ? Colors.white60
+                                        : const Color(0xFF64748B)),
+                              ),
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -935,7 +973,8 @@ List<Widget> _buildFuelAndRangeMetrics(
     }
   }
 
-  if (!addedMultiTank) {
+  if (!addedMultiTank &&
+      (vehicle.hasFuel || vehicle.isNonSensorFuel || vehicle.fuelLevel != null)) {
     final dynamic meta = vehicle.raw['metadata'];
     final double? singleCap = double.tryParse(
       (vehicle.raw['tankCapacity'] ??
@@ -1583,4 +1622,98 @@ void _showEditVehicleDialog(
       );
     },
   );
+}
+
+Future<void> _showDisplaySerialDialog(
+  BuildContext context,
+  WidgetRef ref,
+  Vehicle vehicle,
+) async {
+  final TextEditingController ctrl = TextEditingController(
+    text: vehicle.displaySerial?.toString() ?? '',
+  );
+  bool saving = false;
+  await showDialog<void>(
+    context: context,
+    builder: (BuildContext ctx) {
+      return StatefulBuilder(
+        builder: (BuildContext ctx, StateSetter setState) {
+          return AlertDialog(
+            title: Text(
+              'Display Order • ${vehicle.displayName}',
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+            ),
+            content: TextField(
+              controller: ctrl,
+              keyboardType: TextInputType.number,
+              inputFormatters: <TextInputFormatter>[
+                FilteringTextInputFormatter.digitsOnly,
+              ],
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Serial No (1, 2, 3...)',
+                hintText: 'Leave blank to use default order',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            actions: <Widget>[
+              if (vehicle.displaySerial != null)
+                TextButton(
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          setState(() => saving = true);
+                          try {
+                            await ref
+                                .read(vehicleRepositoryProvider)
+                                .setDisplaySerial(vehicle.id, null);
+                            await ref.read(fleetProvider.notifier).load();
+                            if (ctx.mounted) Navigator.of(ctx).pop();
+                          } finally {
+                            if (ctx.mounted) setState(() => saving = false);
+                          }
+                        },
+                  child: const Text('Clear'),
+                ),
+              TextButton(
+                onPressed: saving ? null : () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        final String raw = ctrl.text.trim();
+                        final int? val =
+                            raw.isEmpty ? null : int.tryParse(raw);
+                        if (raw.isNotEmpty && (val == null || val < 1)) return;
+                        setState(() => saving = true);
+                        try {
+                          await ref
+                              .read(vehicleRepositoryProvider)
+                              .setDisplaySerial(vehicle.id, val);
+                          await ref.read(fleetProvider.notifier).load();
+                          if (ctx.mounted) Navigator.of(ctx).pop();
+                        } finally {
+                          if (ctx.mounted) setState(() => saving = false);
+                        }
+                      },
+                child: saving
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Text('Save'),
+              ),
+            ],
+          );
+        },
+      );
+    },
+  );
+  ctrl.dispose();
 }
